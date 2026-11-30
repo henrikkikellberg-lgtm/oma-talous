@@ -89,6 +89,16 @@ close(n.living, 34.12 + 40 - 16.9);                     // Revolut, palautus net
 close(n.off, 122 + 81.8 + 19.58 + 104 - 150);           // Säästö, Credit, Showhat, Teijan palautus
 close(n.investedFromIncome, 575);
 close(n.pohja, 3000 - n.bills - n.living - n.off - 575);
+close(n.savedTransfers, 575);                            // vain checking-tilien savings-rivit
+close(n.realSaving, 3000 - n.bills - n.living - n.off);  // palkka − kaikki kulutus
+assert.match(R.text, /SÄÄSTÖASTE ennuste: siirretty/);
+// Hätävara: Säästötili 10 000 + 616,75 − 650 − 122 = 9 844,75 ≥ 8 000
+assert.match(R.text, /SÄÄSTÖT  OP Säästötili 9\s845 € = hätävara 8\s000 \+ ylijäämä 1\s845/);
+db.exec(`INSERT INTO settings VALUES ('emergency_floor','10000')`);
+const Rlow = await periodReport(env, "2026-11-24");
+assert.match(Rlow.text, /⚠ SÄÄSTÖT .* alittaa hätävaran 10\s000 € → puuttuu 155 €/);
+assert.match(Rlow.text, /• Hätävara alittui 155 €/);
+db.exec(`DELETE FROM settings WHERE key = 'emergency_floor'`);
 close(n.prev.off, 500 + 35.9);                          // edellisellä jaksolla Kauppalehti ei vielä toistuva (1 aiempi jakso)
 close(n.prev.bills, 0);
 assert.ok(!R.text.includes("Vastike"), "vuokratili ei saa näkyä");
@@ -136,5 +146,8 @@ close(R4.numbers.expected.bills, 504.89 + 189.33 + 35.9);
 close(R4.numbers.expected.income, 3000);                    // palkka ei vielä otteella → edellisen mukaan
 
 console.log(R.text);
+// Jakson lopussa (palkkapäivää edeltävä päivä) näytetään toteutunut säästöaste.
+const R5 = await periodReport(env, "2026-11-26");
+assert.match(R5.text, /SÄÄSTÖASTE jakso: siirretty 575 € \(19 %\) → todellinen \+/);
 console.log("\n--- 1.12. ---\n" + R4.text);
 console.log("\n✓ report-testit ok");

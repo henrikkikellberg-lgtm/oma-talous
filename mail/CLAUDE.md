@@ -59,5 +59,10 @@ deployta: settings-avain `import_ibans`, esim. `{"FI..": "Vuokra"}`.
   - *Sijoitukset* = max(tavoite, toteutunut); *Elämiseen* = max(taskubudjetti, toteutunut)
     (ilman taskuja tahti); *Budjetin ohi* = toteutunut + kategorisoimattomat ostot (ei ekstrapoloida).
   - Palkka puuttuu otteelta → edellisen jakson palkka. Vaje → palaute "Suunnitelma ei mahdu".
+- **Säästöaste (v1.30.0)**: *siirretty* = käyttötilien `savings`-rivit (sijoitukset + säästölipas);
+  *todellinen* = palkka − kaikki kulutus kaikilta tileiltä (= nettovarallisuuden kasvu palkasta).
+  Erotus = ylikulutus, joka maksettiin säästöistä tai luotolla. Jakson aikana ennusteesta, lopussa toteutunut.
+- **Säästöt (v1.31.0)**: `emergency_account` (Saasto) vs `emergency_floor` (8 000) → ylijäämä tai
+  ⚠ + palaute, jos alittuu; `reserve_account` (Lipas) = varaukset. Oletukset `DEFAULTS`, ylikirjoitus settings-taulussa.
 - Splitit puretaan (`expandTx`), plusrivit netotetaan, vuokratili pois. Vain luku D1:stä.
 - Testi: `npm run test:report` (synteettinen kanta, node:sqlite, Node 22+).

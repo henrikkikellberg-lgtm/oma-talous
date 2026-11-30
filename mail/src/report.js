@@ -1,4 +1,4 @@
-// Palkkajaksoraportti tiliote-kuittaukseen (v1.27.0; ennuste v1.29.0).
+// Palkkajaksoraportti tiliote-kuittaukseen (v1.27.0; ennuste v1.29.0; säästöaste v1.30.0).
 // Lukee D1:stä (vain luku) ja tuottaa tekstiraportin. Säännöt peilaavat frontendin
 // logiikkaa (app/index.html): periodBounds/dashWindow, expandTx, monthSummary,
 // wealthChange, tmInvestedFromIncome, staleAccounts. Ei tekoälyä — pelkkää laskentaa.
@@ -9,6 +9,9 @@ const FIXED_CATS = ["Asuminen", "Luotot — korko", "Luotot — lyhennys", "Suor
 const DEFAULTS = {
   salary_day: 27, account_model: "single", bills_account: "Perus", spend_account: "Revolut",
   invest_target: 1000, pockets: {}, recurring: { overrides: {}, manual: [] },
+  // Säästörakenne (TALOUS.md 30.11.2026): Säästötili = hätävara (alaraja) + ylijäämä,
+  // Säästölipas = varaukset tiedossa oleviin epäsäännöllisiin menoihin.
+  emergency_account: "Saasto", emergency_floor: 8000, reserve_account: "Lipas",
 };
 
 // ── Päivämäärät (UTC-keskiyö, ISO yyyy-mm-dd) ────────────────────────────────
@@ -147,13 +150,18 @@ function buckets(tx, S, acc, billKeys) {
   const living = spendRows.filter((t) => split ? t.account === S.spend_account : acc[t.account]?.kind === "checking");
   const off = spendRows.filter((t) => !bills.includes(t) && !living.includes(t));
   const investedFromIncome = -sum(tx.filter((t) => t.cat === "Sijoittaminen" && t.kind === "checking"));
+  // Säästöön siirretty = kaikki savings-rivit käyttötileiltä (sijoitukset + säästölipas).
+  const savedTransfers = -sum(tx.filter((t) => t.type === "savings" && t.kind === "checking"));
   const b = {
-    income, investedFromIncome,
+    income, investedFromIncome, savedTransfers,
     bills: -sum(bills), living: -sum(living), off: -sum(off),
     billRows: bills, livingRows: living, offRows: off,
   };
   b.spend = b.bills + b.living + b.off;
   b.pohja = income - b.spend - investedFromIncome;
+  // Todellinen säästö (v1.30.0) = palkka − kaikki kulutus kaikilta tileiltä. Ylikulutus
+  // maksetaan säästöistä tai luotolla, joten nettovarallisuus kasvaa vain tämän verran.
+  b.realSaving = income - b.spend;
   return b;
 }
 
@@ -261,6 +269,35 @@ export async function periodReport(env, today = todayHelsinki()) {
   if (B.income <= 0.5 && PB.income > 0.5) notes.push("palkka edellisen jakson mukaan");
   if (unreviewed > 0.5) notes.push(`ohi sis. kategorisoimattomat ${r0(unreviewed)}`);
   L.push(`(${notes.join(" · ")})`);
+  // Säästöaste: siirretty vs todellinen (nettovarallisuuden kasvu palkasta)
+  const pct = (v, inc) => (inc > 0 ? `${Math.round((v / inc) * 100)} %` : "–");
+  const saveLine = (lbl, moved, real, inc) => {
+    L.push("");
+    L.push(`SÄÄSTÖASTE ${lbl}: siirretty ${r0(moved)} € (${pct(moved, inc)}) → todellinen ${sgnR(real)} € (${pct(real, inc)})`);
+    if (moved - real > 1) L.push(`ylikulutus ${r0(moved - real)} € (${pct(moved - real, inc)}) maksettu säästöistä tai luotolla`);
+  };
+  if (W.daysLeft) saveLine("ennuste", Math.max(E.invest, B.savedTransfers), E.income - E.bills - E.living - E.off, E.income);
+  else saveLine("jakso", B.savedTransfers, B.realSaving, B.income);
+  let emergencyWarn = null;
+  // Säästöt: hätävaran alaraja ja varaukset (v1.31.0)
+  const balOf = async (k) => {
+    const a = acc[k];
+    if (!a) return null;
+    const r = await env.DB.prepare("SELECT coalesce(sum(amount),0) s FROM transactions WHERE account = ? AND date > ?")
+      .bind(k, a.opening_date).first();
+    return (+a.opening_balance || 0) + (+r?.s || 0);
+  };
+  const em = await balOf(S.emergency_account), rs = await balOf(S.reserve_account);
+  if (em !== null) {
+    const floor = +S.emergency_floor || 0;
+    L.push("");
+    L.push(em >= floor
+      ? `SÄÄSTÖT  ${label(S.emergency_account)} ${r0(em)} € = hätävara ${r0(floor)} + ylijäämä ${r0(em - floor)}`
+      : `⚠ SÄÄSTÖT  ${label(S.emergency_account)} ${r0(em)} € alittaa hätävaran ${r0(floor)} € → puuttuu ${r0(floor - em)} €`);
+    if (rs !== null) L.push(`${pad("", 9)}${label(S.reserve_account)} (varaukset) ${r0(rs)} €`);
+    if (em < floor) emergencyWarn = `Hätävara alittui ${r0(floor - em)} €: täydennä ${label(S.emergency_account)} ennen sijoituksia.`;
+  }
+
   if (upcoming.length) {
     L.push("");
     L.push(`TULOSSA LASKUT ~${r0(sum(upcoming))} € (edellisen jakson mukaan)`);
@@ -298,6 +335,7 @@ export async function periodReport(env, today = todayHelsinki()) {
 
   // Palaute: deterministiset havainnot
   const fb = [];
+  if (emergencyWarn) fb.push(emergencyWarn);
   if (P) for (const p of P.list.filter((p) => p.role === "spend" && p.budget && p.spent > p.budget * 1.05)) {
     fb.push(`${p.name} ylitti budjetin ${r0(p.spent - p.budget)} € (${Math.round((p.spent / p.budget - 1) * 100)} %).`);
   }
@@ -336,7 +374,7 @@ export async function periodReport(env, today = todayHelsinki()) {
 
   return {
     text: L.join("\n"), window: W, pockets: P,
-    numbers: { ...Object.fromEntries(Object.entries(B).filter(([k]) => !k.endsWith("Rows"))), prev: { bills: PB.bills, living: PB.living, off: PB.off, pohja: PB.pohja }, forecast, expected: E, upcoming },
+    numbers: { ...Object.fromEntries(Object.entries(B).filter(([k]) => !k.endsWith("Rows"))), prev: { bills: PB.bills, living: PB.living, off: PB.off, pohja: PB.pohja, savedTransfers: PB.savedTransfers, realSaving: PB.realSaving }, forecast, expected: E, upcoming },
   };
 }
 

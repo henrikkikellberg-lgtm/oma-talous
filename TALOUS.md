@@ -40,8 +40,16 @@ ne luetaan aina op-fund-trackerista, jotta lukuja on yksi.
    menee sijoitusinstrumentteihin (rahastot, osakkeet, ETF:t, Revolut-sijoitukset, robo).
    Säästölipas ja Säästötili ovat rahan siirtoa paikasta toiseen, eivät FIRE-säästöä.
    Kytkös op-fund-trackerin FIRE-polkuun.
-2. **Säästötili = hätävara 3–4 kk nettopalkkaa** (≈ 9 800–13 000 €) tai sijoitusasunnon
-   ostoon. op-fund-trackerin investableCash käyttää 4 kk:n puskuria.
+2. **Säästörakenne (päätetty 30.11.2026):**
+   - **Säästötili = hätävara 8 000 € + ylijäämä.** Saldo ei saa alittaa 8 000 €:a.
+     Hätävara mitoitetaan pakollisten menojen mukaan (~2 000 €/kk × 4 kk), ei palkan:
+     tulojen loppuessa myös säästäminen ja vapaaehtoinen kulutus loppuvat. Hätävaraa ei
+     käytetä kulutukseen; ylijäämästä päätetään erikseen (esim. korttivelka, sijoitukset).
+   - **Säästölipas = varaukset** tiedossa oleviin epäsäännöllisiin menoihin (sähkö,
+     vakuutukset, lomat). Varaus kirjataan kuluksi siirtohetkellä, lasku on neutral.
+   - **Todellinen säästöaste** = palkka − kaikki kulutus kaikilta tileiltä. Siirretty säästö
+     miinus ylikulutus; jakso 27.10.–26.11.2026: siirretty 1 049 € (32 %) → todellinen 561 € (17 %).
+   - op-fund-trackerin investableCash käyttää 4 kk:n puskuria — tarkista, että se vastaa 8 000 €:a.
 3. **Kulutusta seurataan viikoittain ja sitä pitää osata pienentää.** Tunnistettu kuvio:
    kortit tappiin ja maksu säästöistä/luotolla. 5–9/2026 kulutus (~3 520 €/kk) ylitti
    nettopalkan (~3 380 €/kk) jo ennen säästöjä; vaje katettiin Säästölippaasta.
@@ -66,8 +74,8 @@ ne luetaan aina op-fund-trackerista, jotta lukuja on yksi.
 |---|---|
 | OP Perustili | **Vain laskut.** Ei juoksevia menoja (periaate 10/2026). |
 | Revolut | Eläminen taskuittain; rahat siirretään kerralla palkkapäivänä |
-| OP Säästötili | Hätävara / asuntokäsiraha; sähkövaraus 25 €/kk |
-| OP Säästölipas | Käteispuskuri (korttimaksujen pyöristykset) |
+| OP Säästötili | **Hätävara 8 000 € (alaraja) + ylijäämä** |
+| OP Säästölipas | **Varaukset**: sähkö 25 €/kk, vakuutukset 44 €/kk (+ korttimaksujen pyöristykset) |
 | OP Visa Credit | Ei ostoja — vain vanha velka, ks. Velat |
 | Finnair Visa | Lasku maksetaan Perukselta (Aktia Bank Abp, neutral) |
 | OP Vuokratili | **Erillään** henkilökohtaisesta taloudesta, kaikki rivit neutral. Ei jää ylijäämää; sijoittaa 50 €/kk |
@@ -98,13 +106,19 @@ Havainto 11/2026: 1 050 € on ollut liian tiukka. Ehdotettu siirto Ulkona → A
 | ~20. | Spotify | 12,99 | |
 | ~24. | Apple | 9,99 | |
 | ~25. | Fortum (energia) | ~11–15 | |
-| 27. | Sähkövaraus → Säästötili | 25,00 | Caruna-siirtomaksu 3 kk välein |
+| 27. | Sähkövaraus → Säästölipas | 25,00 | Caruna-siirtomaksu 3 kk välein |
+| 27. | Vakuutusvaraus → Säästölipas | 44,00 | Pohjola 2 erää/v (~21.6. ja ~21.12., ~265 €); alkaen 12/2026 palkasta |
 | 30. | OP-asuntolaina | 505,00 | ensimmäinen 30.11.2026, ~100 t€ |
 | | **Yhteensä** | **~1 450 → ~1 155** | tammikuusta 2027 alkaen |
 
 Caruna (siirto) ~70 € 3 kk välein, seuraava eräpäivä ~25.2.2027 → maksetaan sähkövarauksesta:
-palkkapäivänä 25 € Perus → Säästötili viestillä **"Sähkövaraus"**, eräpäivänä 75 € takaisin
-samalla viestillä.
+palkkapäivänä 25 € Perus → Säästölipas viestillä **"Sähkövaraus"**, eräpäivänä 75 € takaisin
+samalla viestillä. (Varaus oli 11/2026 asti Säästötilillä.)
+
+Pohjola Vakuutus (koti, vastuu, oikeusturva, matka, toimeentulo, tapaturma) ~530 €/v kahdessa
+erässä: jakso 19.12.–18.6. (erä ~21.12.) ja 19.6.–18.12. (erä ~21.6.). Palkkapäivänä 44 €
+Perus → Säästölipas viestillä **"Vakuutusvaraus"**; laskun eräpäivänä summa takaisin Perukselle.
+Erä 21.12.2026 (264,66 €) maksetaan Lippaan nykysaldosta, koska varausta ei vielä ollut.
 
 ## Sijoitukset kuukaudessa (11/2026)
 
@@ -144,9 +158,10 @@ Jos Revolut-eläminen nostetaan 1 150 €:oon, vaje tammikuusta ~100–145 €/k
 
 ## Avoimet päätökset
 
-- **OP Visa Credit 1 315 €:** maksetaanko kerralla Säästötililtä (säästää ~280 €/v) vai
-  palkasta vähitellen. Ristiriita: kortti + joulukuun silta (410 €) Säästötililtä veisi
-  saldon ~9 300 €:oon, alle hätävaran alarajan (~9 800 €).
+- **OP Visa Credit (~1 480 € 30.11.2026):** maksetaanko kerralla Säästötilin ylijäämästä vai
+  palkasta vähitellen. Hätävaran alaraja on nyt 8 000 € (30.11.2026): kerralla maksu
+  jättäisi Säästötilille ~9 350 €, joten aiempi ristiriita (raja ~9 800 €) poistui.
+- **Säästölippaan ~1 545 € sitomaton osa** (1 809 € − joulukuun vakuutus 265 €; Caruna katetaan kk-varauksista): lomavaraus vai ylijäämä Säästötilille.
 - **Joulukuun silta 410 €** sijoituksiin Säästötililtä vai joulukuussa ~590 €.
 - **Revolut-elämisraha** 1 050 vs 1 150 € ja taskujen jako.
 
@@ -158,6 +173,10 @@ Jos Revolut-eläminen nostetaan 1 150 €:oon, vaje tammikuusta ~100–145 €/k
 - Omat siirrot tilien välillä = neutral. Säästötileillä Kellbergin omat siirrot aina neutral (v1.25.2).
 - Perus → Säästölipas -pyöristykset = savings Perus-puolella, lippaan PANO neutral.
 - Sähkövaraus (viesti "Sähkövaraus") = Asuminen/needs Perus-puolella; **Caruna-lasku = neutral**.
+- Vakuutusvaraus (viesti "Vakuutusvaraus", sääntö 30.11.2026) = Vakuutukset/needs Perus-puolella.
+  Pohjola-lasku on vielä Vakuutukset/needs (sääntö "pohjola vakuutus"), koska 12/2026 erälle ei
+  ollut varausta. **Ennen kesäkuun 2027 erää** sääntö vaihdetaan neutraliksi, muuten kulu
+  kirjautuu kahdesti (varaus + lasku).
   Poikkeus: marraskuun 2026 Caruna (70,82 €, erä 27.11.) vaihdetaan käsin Asuminen/needs, koska varausta ei ollut.
 - Kortin laskun maksu (OP Visa Credit, Finnair) = neutral; ostot tuodaan korttitilinä.
 - Saatu MobilePay-takaisinmaksu kohdistetaan ostoon samalla kategorialla plussalla.
