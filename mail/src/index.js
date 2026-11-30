@@ -27,11 +27,11 @@ async function ibanMap(env) {
   }
 }
 
-async function importCsv(env, csv, filename, account) {
+async function importCsv(env, csv, filename, account, through = null) {
   const res = await env.API.fetch("https://oma-talous-api/import/csv", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.APP_SECRET}` },
-    body: JSON.stringify({ csv, filename, account }),
+    body: JSON.stringify({ csv, filename, account, through }),
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `API ${res.status}`);
@@ -51,8 +51,11 @@ async function handleAttachment(env, att, ibans) {
     if (!st.reconciled) {
       return `✗ ${name}: saldot eivät täsmää (alku ${st.opening}, tapahtumat ${st.sum}, loppu ${st.closing}) – ei tuotu`;
     }
-    const r = await importCsv(env, toOpCsv(st.txs), name, account);
-    return `✓ ${name} → ${account}: ${r.added} uutta / ${r.total} riviä (tuplia ${r.skippedDuplicates}); saldo ${fmt(st.closing)} € täsmää`;
+    // Otteen loppupäivä (loppusaldorivi) leimataan tilin tuoreudeksi, vaikka
+    // otteella ei olisi yhtään tapahtumaa sen jälkeen (v1.28.1).
+    const r = await importCsv(env, toOpCsv(st.txs), name, account, st.closingDate);
+    const thru = st.closingDate ? `; ote ${+st.closingDate.slice(8)}.${+st.closingDate.slice(5, 7)}. asti` : "; ⚠ otteen loppupäivää ei löytynyt";
+    return `✓ ${name} → ${account}: ${r.added} uutta / ${r.total} riviä (tuplia ${r.skippedDuplicates}); saldo ${fmt(st.closing)} € täsmää${thru}`;
   }
 
   if (isCsv) {

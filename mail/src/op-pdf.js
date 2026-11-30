@@ -44,7 +44,7 @@ export async function parseOpPdf(bytes) {
   const pdf = await getDocumentProxy(new Uint8Array(bytes));
   const { lines, iban } = await pageLines(pdf);
   const txs = [];
-  let opening = null, closing = null, cur = null;
+  let opening = null, closing = null, closingDate = null, cur = null;
   for (const ln of lines) {
     const left = ln.L.join(" ");
     const mid = ln.M.join(" ");
@@ -61,7 +61,11 @@ export async function parseOpPdf(bytes) {
       continue;
     }
     if (!date && amt && /^Saldo \d/.test(mid)) {
-      if (opening === null && !txs.length) opening = num(amt); else closing = num(amt);
+      // Loppusaldorivi "Saldo 30.11.2026" = otteen loppupäivä. Talteen, koska
+      // tilillä ei välttämättä ole tapahtumia otteen lopussa (säästötilit).
+      const sd = mid.match(/^Saldo (\d{1,2}\.\d{1,2}\.\d{4})/);
+      if (opening === null && !txs.length) opening = num(amt);
+      else { closing = num(amt); if (sd) closingDate = iso(sd[1]); }
       cur = null;
       continue;
     }
@@ -81,7 +85,7 @@ export async function parseOpPdf(bytes) {
   const sum = Math.round(txs.reduce((s, t) => s + t.amount, 0) * 100) / 100;
   const reconciled = opening !== null && closing !== null &&
     Math.abs(Math.round((opening + sum) * 100) / 100 - closing) < 0.005;
-  return { iban, opening, closing, sum, reconciled, txs };
+  return { iban, opening, closing, closingDate, sum, reconciled, txs };
 }
 
 const HEADER = "Kirjauspäivä;Arvopäivä;Määrä EUROA;Laji;Selitys;Saaja/Maksaja;Saajan tilinumero;Saajan pankin BIC;Viite;Viesti;Arkistointitunnus";

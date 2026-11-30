@@ -437,7 +437,7 @@ async function handleBalances(env, url) {
 
 // ── CSV IMPORT ────────────────────────────────────────────────────────────────
 async function handleCSVImport(req, env) {
-  const { csv, filename, account } = await req.json();
+  const { csv, filename, account, through } = await req.json();
   if (!csv) return err('Missing csv');
   // Tili tulee kutsujalta. Ilman tätä kaikki OP-muotoiset tiliotteet menivät
   // 'Perus'-tilille kovakoodattuna — säästötilin tuonti olisi romuttanut
@@ -505,14 +505,17 @@ async function handleCSVImport(req, env) {
     ).bind(row.id,row.date,row.payee,row.selitys,row.viesti,row.amount,cat.cat,cat.type,row.source,row.account||'Perus',row.month,cat.splits?JSON.stringify(cat.splits):null,propertyId).run();
     added++;
   }
-  await stampImport(env, rows, account);
+  await stampImport(env, rows, account, through);
   return ok({ added, total: rows.length, skippedDuplicates });
 }
 
 // Merkitsee tuontihetken tilikohtaisesti. Ajetaan AINA, myös kun added === 0:
 // tyhjä tiliote on validi tulos ("ei tapahtumia") eikä sama asia kuin tuomatta
 // jäänyt tiliote, ja vain tämä leima erottaa ne toisistaan.
-async function stampImport(env, rows, accountParam) {
+// statementThrough (v1.28.1) = tiliotteen loppupäivä (OP PDF:n loppusaldorivi).
+// Ilman sitä tilin tuoreus = viimeisin tapahtumapäivä, jolloin hiljainen
+// säästötili näytti vanhentuneelta vaikka ote oli juuri tuotu.
+async function stampImport(env, rows, accountParam, statementThrough = null) {
   const now = new Date().toISOString();
   const through = {};
   for (const r of rows) {
@@ -520,6 +523,11 @@ async function stampImport(env, rows, accountParam) {
     if (!through[k] || r.date > through[k]) through[k] = r.date;
   }
   if (accountParam && !(accountParam in through)) through[accountParam] = null;
+  const today = new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Helsinki' }).slice(0, 10);
+  if (accountParam && /^\d{4}-\d{2}-\d{2}$/.test(statementThrough || '')) {
+    const st = statementThrough > today ? today : statementThrough;
+    if (!through[accountParam] || st > through[accountParam]) through[accountParam] = st;
+  }
   for (const [key, maxDate] of Object.entries(through)) {
     await env.DB.prepare(
       `UPDATE accounts

@@ -15,7 +15,9 @@ Vastauksena tulee kuittaus: lisätyt rivit / tuplat / saldotäsmäytys.
      erotellaan otsikkorivin x-paikoista, sivunvaihdot yhdistetään. Arkistointitunnus
      `202611165SIJ00051934` → `20261116/5SIJ00/051934` (= OP CSV:n muoto ja kannan id).
      Alkusaldo + tapahtumat **täytyy** täsmätä loppusaldoon, muuten ei tuoda.
-     Tuloksena OP:n CSV-muotoinen teksti.
+     Tuloksena OP:n CSV-muotoinen teksti. Loppusaldorivin päivä (`Saldo 30.11.2026`)
+     lähetetään API:lle `through`-kenttänä → `accounts.last_import_through` = otteen
+     loppupäivä, ei viimeisin tapahtumapäivä (v1.28.1; hiljaiset säästötilit).
    - **Revolut / Finnair CSV**: välitetään sellaisenaan.
 4. Tuonti `oma-talous-api`:n `POST /import/csv` kautta (service binding `API`, Bearer
    `APP_SECRET`) → sama tuplien karsinta (id, pvm+summa, manuaaliset rivit), OSTOPVM ja
