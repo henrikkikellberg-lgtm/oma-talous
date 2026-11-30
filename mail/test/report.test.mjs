@@ -115,5 +115,26 @@ assert.deepEqual(f.rows.map((r) => r.key), ["Perus", "Saasto", "Revolut"]);
 assert.equal(f.ready, true);
 assert.equal((await freshness(env, "2026-11-28")).ready, false); // Perus 6 pv
 
+// Ennuste (v1.29.0): uusi jakso 27.11.–22.12. Edellisen jakson laskut kuukaudella
+// eteenpäin (Elisa 2.12., Kauppalehti 7.12.) + manuaalinen lainaerä 30.11.
+const R3 = await periodReport(env, "2026-12-01");
+const up = R3.numbers.upcoming;
+assert.deepEqual(up.map((u) => u.due), ["2026-11-30", "2026-12-02", "2026-12-07"]);
+close(R3.numbers.expected.bills, 505 + 180.33 + 35.9);
+close(R3.numbers.expected.invest, 1000);
+assert.match(R3.text, /TULOSSA LASKUT/);
+assert.match(R3.text, /Suunnitelma ei mahdu|ENNUSTE: POHJA KESTÄÄ/);
+// Maksettu lainaerä (split lyhennys/korko, saaja IBAN) kuittaa manuaalisen erän,
+// ja maksettu Elisa poistuu tulevista.
+db.exec(`INSERT INTO transactions VALUES
+  ('ln','2026-11-30','Perus','FI65 5600 0580 9057 61','LUOTON MAKSU','',-504.89,'Luotot — lyhennys','needs',
+   '[{"label":"Lyhennys","cat":"Luotot — lyhennys","type":"needs","amount":351.97},{"label":"Korko","cat":"Luotot — korko","type":"needs","amount":152.92}]'),
+  ('el2','2026-12-01','Perus','Elisa Oyj','','',-189.33,'Suoratoisto & liittymät','needs',NULL);`);
+const R4 = await periodReport(env, "2026-12-01");
+assert.deepEqual(R4.numbers.upcoming.map((u) => u.due), ["2026-12-07"]);
+close(R4.numbers.expected.bills, 504.89 + 189.33 + 35.9);
+close(R4.numbers.expected.income, 3000);                    // palkka ei vielä otteella → edellisen mukaan
+
 console.log(R.text);
+console.log("\n--- 1.12. ---\n" + R4.text);
 console.log("\n✓ report-testit ok");

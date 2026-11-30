@@ -51,5 +51,13 @@ deployta: settings-avain `import_ibans`, esim. `{"FI..": "Vuokra"}`.
   verrataan taskun budjettiin, ja palautteessa näytetään taskun ohi maksettu osuus.
 - **Palaute**: taskujen ylitykset, budjettiryhmä kaikilta tileiltä vs taskun raja, isoimmat
   varautumattomat (≥ 50 €) budjetin ohi -rivit, muutos edelliseen jaksoon, sijoitusvaje.
+- **Ennuste (v1.29.0)** toteutuneista, ei kulutustahdista: sarakkeet nyt / ennuste / edell.
+  - *Laskut* = maksetut + `upcomingBills()`: edellisen jakson laskurivit (`billKey` = `payeeKey`,
+    tyhjänä raaka saaja, esim. lainan IBAN) siirretään kuukaudella eteenpäin; jo maksettu saaja
+    pois, jakson jälkeen osuvat pois. `recurring.manual` lisätään, ellei sama erä (±3 pv, ±5 %)
+    näy toteutuneena/ennustettuna.
+  - *Sijoitukset* = max(tavoite, toteutunut); *Elämiseen* = max(taskubudjetti, toteutunut)
+    (ilman taskuja tahti); *Budjetin ohi* = toteutunut + kategorisoimattomat ostot (ei ekstrapoloida).
+  - Palkka puuttuu otteelta → edellisen jakson palkka. Vaje → palaute "Suunnitelma ei mahdu".
 - Splitit puretaan (`expandTx`), plusrivit netotetaan, vuokratili pois. Vain luku D1:stä.
 - Testi: `npm run test:report` (synteettinen kanta, node:sqlite, Node 22+).

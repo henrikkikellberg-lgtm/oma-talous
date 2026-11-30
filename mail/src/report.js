@@ -1,4 +1,4 @@
-// Palkkajaksoraportti tiliote-kuittaukseen (v1.27.0).
+// Palkkajaksoraportti tiliote-kuittaukseen (v1.27.0; ennuste v1.29.0).
 // Lukee D1:stä (vain luku) ja tuottaa tekstiraportin. Säännöt peilaavat frontendin
 // logiikkaa (app/index.html): periodBounds/dashWindow, expandTx, monthSummary,
 // wealthChange, tmInvestedFromIncome, staleAccounts. Ei tekoälyä — pelkkää laskentaa.
@@ -157,6 +157,47 @@ function buckets(tx, S, acc, billKeys) {
   return b;
 }
 
+// ── Tulevat laskut (v1.29.0) ─────────────────────────────────────────────────
+// Ennuste toteutuneista: edellisen jakson laskutilin laskut siirretään kuukaudella
+// eteenpäin (sama päivä seuraavassa kuussa). Jos samalta maksunsaajalta on jo
+// tämän jakson rivi, lasku on maksettu. Jakson viimeisen päivän jälkeen osuvat
+// kuuluvat seuraavaan jaksoon. recurring.manual täydentää (esim. uusi lainaerä),
+// ellei sama erä (±3 pv, ±5 %) jo näy toteutuneena tai ennustettuna.
+const nextMonth = (isoStr) => {
+  const [y, m, d] = isoStr.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return iso(new Date(Date.UTC(y, m, Math.min(d, last))));
+};
+const billKey = (t) => payeeKey(t.payee) || String(t.payee || t.cat || "").toLowerCase().replace(/\s+/g, "");
+function groupBills(rows) {
+  const g = new Map();
+  for (const t of rows) {
+    const k = billKey(t);
+    const e = g.get(k) || { key: k, payee: t.payee, date: t.date, amount: 0 };
+    e.amount -= t.amount;
+    if (t.date < e.date) e.date = t.date;
+    g.set(k, e);
+  }
+  return [...g.values()].filter((e) => e.amount > 0.5);
+}
+export function upcomingBills(curRows, prevRows, manual, W) {
+  const paid = groupBills(curRows);
+  const paidKeys = new Set(paid.map((e) => e.key));
+  const list = groupBills(prevRows)
+    .filter((e) => !paidKeys.has(e.key))
+    .map((e) => ({ label: e.payee, amount: e.amount, due: nextMonth(e.date), src: "edell." }))
+    .filter((e) => e.due >= W.start && e.due <= W.lastDay);
+  const near = (a, b) => Math.abs(daysBetween(a.due || a.date, b.due || b.date)) <= 3 && Math.abs(a.amount - b.amount) <= 0.05 * b.amount;
+  for (const m of manual || []) {
+    for (let d = W.start; d <= W.lastDay; d = addDays(d, 1)) {
+      if (+d.slice(8) !== +m.day || (m.start && d < m.start)) continue;
+      const it = { label: m.label, amount: +m.amount || 0, due: d, src: "manual" };
+      if (!paid.some((p) => near(p, it)) && !list.some((p) => near(p, it))) list.push(it);
+    }
+  }
+  return list.sort((a, b) => a.due.localeCompare(b.due));
+}
+
 export async function periodReport(env, today = todayHelsinki()) {
   const S = await loadSettings(env);
   const W = periodWindow(today, +S.salary_day || 27);
@@ -175,17 +216,23 @@ export async function periodReport(env, today = todayHelsinki()) {
   const P = await pockets(env, S, W, acc);
   const pocketBudget = P ? sum(P.list.filter((p) => p.role === "spend"), (p) => p.budget) : 0;
 
-  // Ennuste: muuttuvien menojen tahti (elämiseen + ohi) × jäljellä olevat päivät
-  const variable = -sum([...B.livingRows, ...B.offRows].filter((t) => t.amount < 0 && !FIXED_CATS.includes(t.cat)));
-  const pace = variable / W.daysElapsed;
-  const upcoming = (S.recurring?.manual || []).flatMap((m) => {
-    const out = [];
-    for (let d = addDays(W.end, 1); d <= W.lastDay; d = addDays(d, 1)) {
-      if (+d.slice(8) === +m.day && (!m.start || d >= m.start)) out.push({ label: m.label, amount: +m.amount || 0, due: d });
-    }
-    return out;
-  });
-  const forecast = B.pohja - pace * W.daysLeft - sum(upcoming);
+  // Ennuste (v1.29.0) toteutuneista ja suunnitelmasta, ei kulutustahdista:
+  //  laskut = maksetut + tulevat (edellisen jakson laskut kuukaudella eteenpäin)
+  //  sijoitukset = tavoite (tai toteutunut, jos isompi)
+  //  elämiseen = taskubudjetti (tai toteutunut, jos isompi); ilman taskuja tahti
+  //  budjetin ohi = toteutunut + kategorisoimattomat ostot (varovainen; ei ekstrapoloida)
+  const upcoming = upcomingBills(B.billRows, PB.billRows, S.recurring?.manual, W);
+  const unreviewed = -sum(cur.tx.filter((t) => t.type === "flag" && t.amount < 0));
+  const livingPace = B.living / W.daysElapsed;
+  const E = {
+    income: B.income > 0.5 ? B.income : PB.income,   // palkka ei vielä otteella → edellisen jakson mukaan
+    bills: B.bills + sum(upcoming),
+    invest: Math.max(+S.invest_target || 0, B.investedFromIncome),
+    living: P && pocketBudget ? Math.max(pocketBudget, B.living) : B.living + livingPace * W.daysLeft,
+    off: B.off + unreviewed,
+  };
+  E.pohja = E.income - E.bills - E.invest - E.living - E.off;
+  const forecast = E.pohja;
 
   // ── Teksti ──
   const r0 = (n) => { const v = Math.round(n); return (v < 0 ? "−" : "") + Math.abs(v).toLocaleString("fi-FI"); };
@@ -193,16 +240,34 @@ export async function periodReport(env, today = todayHelsinki()) {
   const num = (n, w = 7) => r0(n).padStart(w);
   const L = [];
   L.push(`JAKSO ${ddmm(W.start)}–${ddmm(W.lastDay)} · ${W.daysLeft ? `${W.daysLeft} pv jäljellä` : "päättyy tänään"}`);
-  L.push(B.pohja >= 0 ? `POHJA KESTÄÄ +${r0(B.pohja)} €` : `POHJA VUOTAA −${r0(-B.pohja)} €`);
-  if (W.daysLeft) L.push(`ennuste jakson lopussa ~${forecast >= 0 ? "+" : "−"}${r0(Math.abs(forecast))} €`);
+  const sgnR = (n) => `${n >= 0 ? "+" : "−"}${r0(Math.abs(n))}`;
+  if (W.daysLeft) {
+    L.push(forecast >= 0 ? `ENNUSTE: POHJA KESTÄÄ ${sgnR(forecast)} €` : `ENNUSTE: POHJA VUOTAA ${sgnR(forecast)} €`);
+    L.push(`(jakson lopussa, kun tulevat laskut, sijoitustavoite ja taskubudjetti toteutuvat; nyt ${sgnR(B.pohja)} €)`);
+  } else {
+    L.push(B.pohja >= 0 ? `POHJA KESTI ${sgnR(B.pohja)} €` : `POHJA VUOTI ${sgnR(B.pohja)} €`);
+  }
   L.push("");
-  L.push(`${pad("", 24)}${"nyt".padStart(7)}${"edell.".padStart(8)}`);
-  L.push(`${pad("Palkka", 24)}${num(B.income)}${num(PB.income, 8)}`);
-  L.push(`${pad("− Laskut", 24)}${num(B.bills)}${num(PB.bills, 8)}`);
-  L.push(`${pad("− Sijoitukset tuloista", 24)}${num(B.investedFromIncome)}${num(PB.investedFromIncome, 8)}   tavoite ${r0(S.invest_target)}`);
-  L.push(`${pad("− Elämiseen (taskut)", 24)}${num(B.living)}${num(PB.living, 8)}${pocketBudget ? `   budjetti ${r0(pocketBudget)}` : ""}`);
-  L.push(`${pad("− Budjetin ohi", 24)}${num(B.off)}${num(PB.off, 8)}   ← vuoto, tavoite 0`);
-  L.push(`${pad("= Pohja", 24)}${num(B.pohja)}${num(PB.pohja, 8)}`);
+  L.push(`${pad("", 20)}${"nyt".padStart(7)}${"ennuste".padStart(9)}${"edell.".padStart(8)}`);
+  const row3 = (lbl, a, e, p) => L.push(`${pad(lbl, 20)}${num(a)}${num(e, 9)}${num(p, 8)}`);
+  row3("Palkka", B.income, E.income, PB.income);
+  row3("− Laskut", B.bills, E.bills, PB.bills);
+  row3("− Sijoitukset", B.investedFromIncome, E.invest, PB.investedFromIncome);
+  row3("− Elämiseen", B.living, E.living, PB.living);
+  row3("− Budjetin ohi", B.off, E.off, PB.off);
+  row3("= Pohja", B.pohja, E.pohja, PB.pohja);
+  const notes = [`sijoitustavoite ${r0(S.invest_target)}`];
+  if (pocketBudget) notes.push(`taskubudjetti ${r0(pocketBudget)}`);
+  if (B.income <= 0.5 && PB.income > 0.5) notes.push("palkka edellisen jakson mukaan");
+  if (unreviewed > 0.5) notes.push(`ohi sis. kategorisoimattomat ${r0(unreviewed)}`);
+  L.push(`(${notes.join(" · ")})`);
+  if (upcoming.length) {
+    L.push("");
+    L.push(`TULOSSA LASKUT ~${r0(sum(upcoming))} € (edellisen jakson mukaan)`);
+    const shown = [...upcoming].sort((a, b) => b.amount - a.amount).slice(0, 8).sort((a, b) => a.due.localeCompare(b.due));
+    for (const u of shown) L.push(`${pad(ddmm(u.due), 7)}${pad(displayName({ payee: u.label }, acc).slice(0, 24), 25)}${num(u.amount, 6)}`);
+    if (upcoming.length > shown.length) L.push(`… +${upcoming.length - shown.length} pienempää, yht. ${r0(sum(upcoming) - sum(shown))} €`);
+  }
 
   if (P) {
     L.push("");
@@ -252,15 +317,18 @@ export async function periodReport(env, today = todayHelsinki()) {
   if (PB.income > 0 && B.living + B.off > PB.living + PB.off + 50) {
     fb.push(`Elämiseen + ohi ${r0(B.living + B.off)} € on ${r0(B.living + B.off - PB.living - PB.off)} € enemmän kuin edellisellä jaksolla.`);
   }
-  if (B.investedFromIncome < S.invest_target - 1) fb.push(`Sijoitustavoitteesta jäi ${r0(S.invest_target - B.investedFromIncome)} €.`);
+  if (W.daysLeft && forecast < -1) {
+    fb.push(`Suunnitelma ei mahdu jaksoon: vajetta ~${r0(-forecast)} €. Se katetaan säästöistä tai luotolla, tai sijoitustavoite jää vajaaksi.`);
+  }
+  if (!W.daysLeft && B.investedFromIncome < S.invest_target - 1) fb.push(`Sijoitustavoitteesta jäi ${r0(S.invest_target - B.investedFromIncome)} €.`);
   if (fb.length) { L.push(""); L.push("PALAUTE"); L.push(...fb.map((f) => `• ${f}`)); }
 
   // Kategoriat yhdelle riville
   const byCat = {};
-  for (const t of cur.tx.filter(isSpend)) byCat[t.cat] = (byCat[t.cat] || 0) - t.amount;
+  for (const t of cur.tx.filter(isSpend)) { const c = t.cat.replace(/ — .*/, ""); byCat[c] = (byCat[c] || 0) - t.amount; }
   const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
   L.push("");
-  L.push(`KATEGORIAT  ${top.map(([c, v]) => `${c.replace(/ — .*/, "")} ${r0(v)}`).join(" · ")}`);
+  L.push(`KATEGORIAT  ${top.map(([c, v]) => `${c} ${r0(v)}`).join(" · ")}`);
 
   // Tarkistettavat
   const flagged = cur.raw.filter((t) => t.type === "flag");
@@ -268,7 +336,7 @@ export async function periodReport(env, today = todayHelsinki()) {
 
   return {
     text: L.join("\n"), window: W, pockets: P,
-    numbers: { ...Object.fromEntries(Object.entries(B).filter(([k]) => !k.endsWith("Rows"))), prev: { bills: PB.bills, living: PB.living, off: PB.off, pohja: PB.pohja }, forecast },
+    numbers: { ...Object.fromEntries(Object.entries(B).filter(([k]) => !k.endsWith("Rows"))), prev: { bills: PB.bills, living: PB.living, off: PB.off, pohja: PB.pohja }, forecast, expected: E, upcoming },
   };
 }
 
