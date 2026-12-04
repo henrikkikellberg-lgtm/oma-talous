@@ -33,6 +33,10 @@ deployta: settings-avain `import_ibans`, esim. `{"FI..": "Vuokra"}`.
 - Manuaalisesti kirjattu rivi (sama tili+pvm+summa) estää pankkirivin – kuten CSV:ssä.
 - Ei tekoälyä: PDF on tekstipohjainen (StreamServe). Jos OP muuttaa pohjaa, saldotarkistus
   pysäyttää tuonnin ja kuittaus kertoo sen.
+- Jatkosivulla ei ole sarakeotsikoita (Arkistointitunnus/Selitys/Viite/Arvopäivä): sarakerajat
+  periytyvät edelliseltä sivulta ja taulukko alkaa oikean yläkulman otsikkolohkon
+  (`Ajalta` + jakso) alta. Ennen tätä jatkosivu ohitettiin kokonaan — 12/2026 ote 1.–3.12.:
+  "Saldo 3.12.2026" oli yksin sivulla 2 → loppu null, ote hylättiin.
 - Lokit: `npm run tail`. Parserin testi: `npm test -- "/polku/tiliote.pdf"`.
 
 ## Palkkajaksoraportti (v1.28.0) — `src/report.js`

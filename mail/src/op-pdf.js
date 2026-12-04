@@ -16,6 +16,10 @@ const iso = (d) => {
 
 async function pageLines(pdf) {
   const out = { lines: [], iban: null };
+  // Sarakkeiden x-rajat muistetaan edelliseltä sivulta: OP:n jatkosivulla ei ole
+  // sarakeotsikoita, ja loppusaldorivi voi olla yksin sivulla 2 (12/2026 ote 1.–3.12.:
+  // "Saldo 3.12.2026" jäi lukematta → loppu null, ote hylättiin).
+  let cols = null;
   for (let p = 1; p <= pdf.numPages; p++) {
     const items = (await (await pdf.getPage(p)).getTextContent()).items
       .filter((it) => it.str && it.str.trim())
@@ -24,15 +28,27 @@ async function pageLines(pdf) {
     const hdr = find("Arkistointitunnus"), sel = find("Selitys"), vii = find("Viite"), arv = find("Arvopäivä");
     const tn = items.findIndex((i) => i.s === "Tilinumero");
     if (tn >= 0 && !out.iban) out.iban = items[tn + 1]?.s.replace(/\s/g, "");
-    if (!hdr || !sel || !vii || !arv) continue;
-    const top = arv.y - 2;
+    let top;
+    if (hdr && sel && vii && arv) {
+      cols = { sel: sel.x, vii: vii.x, hdr: hdr.x };
+      top = arv.y - 2;
+    } else {
+      // Jatkosivu: taulukko alkaa oikean yläkulman otsikkolohkon
+      // (Tiliote / Käyttötili / Ajalta / <jakso>) alapuolelta.
+      if (!cols) continue;
+      const aj = items.findIndex((i) => i.s === "Ajalta");
+      if (aj < 0) continue;
+      const period = items[aj + 1] && Math.abs(items[aj + 1].x - items[aj].x) < 2 ? items[aj + 1] : items[aj];
+      top = period.y - 2;
+    }
+    const { sel: selX, vii: viiX, hdr: hdrX } = cols;
     const stop = Math.max(-1, ...items.filter((i) => FOOTER.has(i.s) && i.y < top).map((i) => i.y));
     const body = items.filter((i) => i.y < top && i.y > stop + 1);
     const rows = [];
     for (const it of body.sort((a, b) => b.y - a.y || a.x - b.x)) {
       let r = rows.find((r) => Math.abs(r.y - it.y) < 2);
       if (!r) rows.push((r = { y: it.y, L: [], M: [], V: [], R: [] }));
-      const col = it.x < sel.x - 5 ? "L" : it.x < vii.x - 5 ? "M" : it.x < hdr.x - 5 ? "V" : "R";
+      const col = it.x < selX - 5 ? "L" : it.x < viiX - 5 ? "M" : it.x < hdrX - 5 ? "V" : "R";
       r[col].push(it.s);
     }
     out.lines.push(...rows);
