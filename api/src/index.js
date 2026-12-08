@@ -1,6 +1,6 @@
 /**
  * oma-talous Workers API
- * Endpoints: /receipts/parse, /quick/parse, /transactions, /summary, /import/csv, /rules, /settings, /trips, /trip_items
+ * Endpoints: /receipts/parse, /transactions/:id/receipt, /quick/parse, /transactions, /summary, /import/csv, /rules, /settings, /trips, /trip_items
  */
 
 // ── CORS ────────────────────────────────────────────────────────────────────
@@ -43,6 +43,8 @@ export default {
         if (method === 'GET')  return handleTxList(req, env, url);
         if (method === 'POST') return handleTxCreate(req, env);
       }
+      const rcptMatch = path.match(/^\/transactions\/(.+)\/receipt$/);
+      if (rcptMatch && method === 'GET') return handleReceiptImage(env, rcptMatch[1]);
       const txMatch = path.match(/^\/transactions\/(.+)$/);
       if (txMatch) {
         if (method === 'PUT')    return handleTxUpdate(req, env, txMatch[1]);
@@ -198,7 +200,76 @@ Säännöt:
   }
   const data = await res.json();
   const raw = data.content?.map(b=>b.text||'').join('') || '';
-  return ok(extractJSON(raw));
+  const parsed = extractJSON(raw);
+
+  // Arkistoi kuva R2:een. Epäonnistuminen ei kaada parsintaa: palautetaan
+  // receipt_key:null ja kirjaus onnistuu silti ilman kuvaa.
+  let receipt_key = null;
+  if (env.RECEIPTS) {
+    try {
+      receipt_key = await storeReceipt(env, image, media_type || 'image/jpeg', parsed);
+    } catch (e) {
+      console.error('R2 store failed', e);
+    }
+  }
+  return ok({ ...parsed, receipt_key });
+}
+
+// ── RECEIPTS (R2) ────────────────────────────────────────────────────────────
+// Kuva: receipts/YYYY/MM/<uuid>.<ext>, parsittu JSON rinnalla: <avain>.json.
+// D1 receipts-taulu linkittää avaimen tapahtumaan (handleTxCreate).
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
+
+function b64ToBytes(b64) {
+  const clean = b64.includes(',') ? b64.slice(b64.indexOf(',') + 1) : b64;
+  const bin = atob(clean);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function storeReceipt(env, image, mediaType, parsed) {
+  const d = new Date();
+  const ym = `${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+  const key = `receipts/${ym}/${crypto.randomUUID()}.${EXT[mediaType] || 'jpg'}`;
+  await env.RECEIPTS.put(key, b64ToBytes(image), { httpMetadata: { contentType: mediaType } });
+  await env.RECEIPTS.put(`${key}.json`, JSON.stringify(parsed), { httpMetadata: { contentType: 'application/json' } });
+  return key;
+}
+
+async function linkReceipt(env, txId, key) {
+  if (!env.RECEIPTS || typeof key !== 'string' || !key.startsWith('receipts/')) return;
+  // Idempotentti: pendingSync-uudelleenlähetys tai INSERT OR REPLACE ei tuplaa linkkiä.
+  const dup = await env.DB.prepare('SELECT 1 FROM receipts WHERE transaction_id=? AND r2_key=?').bind(txId, key).first();
+  if (dup) return;
+  const sidecar = await env.RECEIPTS.get(`${key}.json`);
+  const parsedJson = sidecar ? await sidecar.text() : null;
+  await env.DB.prepare('INSERT INTO receipts (transaction_id, r2_key, parsed_json) VALUES (?,?,?)')
+    .bind(txId, key, parsedJson).run();
+}
+
+async function unlinkReceipts(env, txId) {
+  const { results } = await env.DB.prepare('SELECT r2_key FROM receipts WHERE transaction_id=?').bind(txId).all();
+  await env.DB.prepare('DELETE FROM receipts WHERE transaction_id=?').bind(txId).run();
+  if (!env.RECEIPTS) return;
+  for (const { r2_key } of results) {
+    if (!r2_key) continue;
+    // Sama kuitti voi olla jaettu usealle tapahtumalle → poista vasta kun viittauksia ei ole.
+    const left = await env.DB.prepare('SELECT COUNT(*) n FROM receipts WHERE r2_key=?').bind(r2_key).first('n');
+    if (!left) await env.RECEIPTS.delete([r2_key, `${r2_key}.json`]);
+  }
+}
+
+async function handleReceiptImage(env, id) {
+  if (!env.RECEIPTS) return err('R2 not configured', 501);
+  const txId = decodeURIComponent(id);
+  const row = await env.DB.prepare('SELECT r2_key FROM receipts WHERE transaction_id=? ORDER BY id DESC LIMIT 1').bind(txId).first();
+  if (!row?.r2_key) return err('No receipt', 404);
+  const obj = await env.RECEIPTS.get(row.r2_key);
+  if (!obj) return err('Receipt image missing', 404);
+  return new Response(obj.body, {
+    headers: { ...CORS, 'Content-Type': obj.httpMetadata?.contentType || 'image/jpeg', 'Cache-Control': 'private, max-age=3600' },
+  });
 }
 
 // ── AI: QUICK PARSE ──────────────────────────────────────────────────────────
@@ -264,6 +335,10 @@ async function handleTxCreate(req, env) {
   await env.DB.prepare(
     'INSERT OR REPLACE INTO transactions (id,date,payee,selitys,viesti,amount,cat,type,source,account,month,splits) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
   ).bind(tx.id,tx.date,tx.payee||'',tx.selitys||'',tx.viesti||'',tx.amount,tx.cat||null,tx.type||null,tx.source||'manual',tx.account||'Perus',tx.month,tx.splits?JSON.stringify(tx.splits):null).run();
+  if (tx.receipt_key) {
+    try { await linkReceipt(env, tx.id, tx.receipt_key); }
+    catch (e) { console.error('receipt link failed', e); }
+  }
   return ok({ id: tx.id });
 }
 
@@ -283,6 +358,7 @@ function safeParse(s) { if (!s) return null; try { return JSON.parse(s); } catch
 
 async function handleTxDelete(req, env, id) {
   const decodedId = decodeURIComponent(id);
+  await unlinkReceipts(env, decodedId);
   await env.DB.prepare('DELETE FROM transactions WHERE id=?').bind(decodedId).run();
   return ok({ ok: true });
 }

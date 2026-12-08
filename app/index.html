@@ -575,6 +575,7 @@ tr:hover td{background:var(--surface2)}
       </div>
       <div id="txEditAmt" style="font-size:22px;font-weight:300;color:var(--text)"></div>
     </div>
+    <div id="txEditReceipt" style="display:none;margin-bottom:14px"></div>
     <div id="txEditNormal">
       <div class="field-group"><div class="field-label">Kategoria</div><div class="cat-chips" id="txEditChips"></div></div>
       <div class="field-group"><div class="field-label">Maksettu tililtä / kortilta</div><select class="field-input" id="txEditAccount"></select></div>
@@ -4601,7 +4602,9 @@ function closeModal(id) { document.getElementById(id).classList.remove('open'); 
 
 function openAddModal() { openModal('addModal'); }
 
+let camReceiptKey = null; // R2-avain viimeksi parsitulle kuitille (API palauttaa receipt_key)
 function openCameraModal() {
+  camReceiptKey = null;
   document.getElementById('cameraArea').innerHTML = '<div class="cam-icon">📷</div><div class="cam-text">Valitse kuva kuitista</div>';
   document.getElementById('cameraArea').classList.remove('has-img');
   document.getElementById('camLoading').classList.remove('active');
@@ -4624,6 +4627,7 @@ async function handleReceiptImg(event) {
   if (API_BASE) {
     try { parsed = await parseReceiptAI(base64, mime); } catch(e) { showToast('AI-parsinta epäonnistui','err'); }
   }
+  camReceiptKey = parsed?.receipt_key || null;
   document.getElementById('camLoading').classList.remove('active');
   document.getElementById('camResult').classList.add('active');
   document.getElementById('camDate').value = parsed?.date || todayISO();
@@ -4679,10 +4683,11 @@ function saveCameraReceipt() {
     const amtInput = row.querySelector('input[type=number]');
     const amount = parseFloat(amtInput.value);
     if (!amount || isNaN(amount) || amount <= 0) return;
-    addTx({payee:merchant, amount:signedAmount(amount, amtInput.dataset.type), date, cat:amtInput.dataset.cat, type:amtInput.dataset.type, source:'receipt', account:acct});
+    addTx({payee:merchant, amount:signedAmount(amount, amtInput.dataset.type), date, cat:amtInput.dataset.cat, type:amtInput.dataset.type, source:'receipt', account:acct, ...(camReceiptKey?{receipt_key:camReceiptKey}:{})});
     saved++;
   });
   if (!saved) { showToast('Ei valittuja tapahtumia', 'err'); return; }
+  camReceiptKey = null;
   closeModal('cameraModal');
   showToast(`✓ ${saved} tapahtumaa tallennettu`, 'ok');
 }
@@ -4764,6 +4769,7 @@ function openTxEdit(id) {
   renderChips('txEditChips', tx.cat || 'Muut');
   fillAccountSelect('txEditAccount', tx.account || 'Perus');
   fillAccountSelect('txEditAccountSplit', tx.account || 'Perus');
+  loadTxReceipt(tx);
   // Jos splitattu jo, avaa split-tila suoraan
   if (tx.splits && tx.splits.length) {
     splitMode = true;
@@ -4773,6 +4779,22 @@ function openTxEdit(id) {
     hideSplitEditor();
   }
   openModal('txEditModal');
+}
+// Kuittikuva R2:sta. Bearer-auth estää suoran <img src>:n → haetaan blobina.
+// Vanhoilla (ennen v1.32) kuittiriveillä ei ole kuvaa → API 404 → ei näytetä mitään.
+let txReceiptUrl = null;
+async function loadTxReceipt(tx) {
+  const box = document.getElementById('txEditReceipt');
+  if (txReceiptUrl) { URL.revokeObjectURL(txReceiptUrl); txReceiptUrl = null; }
+  box.style.display = 'none'; box.innerHTML = '';
+  if (!API_BASE || tx.source !== 'receipt') return;
+  try {
+    const r = await fetch(`${API_BASE}/transactions/${encodeURIComponent(tx.id)}/receipt`, { headers: apiHeaders() });
+    if (!r.ok || txEditId !== tx.id) return;
+    txReceiptUrl = URL.createObjectURL(await r.blob());
+    box.innerHTML = `<a href="${txReceiptUrl}" target="_blank" rel="noopener"><img src="${txReceiptUrl}" alt="Kuitti" style="max-width:100%;max-height:220px;border-radius:var(--radius-sm);border:1px solid var(--border);display:block"></a>`;
+    box.style.display = '';
+  } catch (_) {}
 }
 function toggleSplitEditor() {
   const tx = txs.find(t=>t.id===txEditId);
