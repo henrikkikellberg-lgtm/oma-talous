@@ -3,7 +3,7 @@
 // luottovelan muutoksen, poikkeamat ja tuoreusportin. Ei koske tuotantokantaan.
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { periodWindow, periodReport, freshness } from "../src/report.js";
+import { periodWindow, periodReport, freshness, movingHolidays } from "../src/report.js";
 
 function fakeEnv(db) {
   return {
@@ -150,4 +150,10 @@ console.log(R.text);
 const R5 = await periodReport(env, "2026-11-26");
 assert.match(R5.text, /SÄÄSTÖASTE jakso: siirretty 575 € \(19 %\) → todellinen \+/);
 console.log("\n--- 1.12. ---\n" + R4.text);
+// Liikkuvat pankkipyhät (v1.31.2): 27.3.2027 on lauantai, perjantai 26.3. pitkäperjantai → to 25.3.
+assert.deepEqual(movingHolidays(2027), ["2027-03-26", "2027-03-29", "2027-05-06", "2027-06-25"]);
+assert.equal(periodWindow("2027-03-25", 27).start, "2027-03-25");
+assert.equal(periodWindow("2027-03-24", 27).endPay, "2027-03-25");
+assert.equal(periodWindow("2032-03-26", 27).start, "2032-03-25");
+assert.equal(periodWindow("2026-12-08", 27).endPay, "2026-12-23");
 console.log("\n✓ report-testit ok");

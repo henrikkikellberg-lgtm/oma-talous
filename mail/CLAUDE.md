@@ -40,6 +40,7 @@ deployta: settings-avain `import_ibans`, esim. `{"FI..": "Vuokra"}`.
 - Lokit: `npm run tail`. Parserin testi: `npm test -- "/polku/tiliote.pdf"`.
 
 ## Palkkajaksoraportti (v1.28.0) — `src/report.js`
+- **Palkkapäivä** = `salary_day` (27), siirtyy taaksepäin edelliseen pankkipäivään: viikonloput, kiinteät pyhät ja liikkuvat (`movingHolidays`: pitkäperjantai, 2. pääsiäispäivä, helatorstai, juhannusaatto; v1.31.2 — ennen 3/2027 ja 3/2032 jakso alkoi pitkäperjantaina päivän liian myöhään). Sama logiikka `app/index.html` `isBankDay`.
 - Lähetys: jokaisen onnistuneen tuonnin (✓) jälkeen, kun aktiiviset tilit (ei `closed`/`rental`/
   `on_hold`) ovat ≤ 5 pv vanhoja (`FRESH_DAYS`); muuten lista puuttuvista. Aihe **"raportti"** → aina.
 - **Rakenne tilimallin mukaan** (TALOUS.md tavoite 4): Palkka − Laskut − Sijoitukset tuloista −

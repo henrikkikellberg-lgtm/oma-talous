@@ -23,10 +23,23 @@ const ddmm = (s) => { const p = s.split("-"); return `${+p[2]}.${+p[1]}.`; };
 export const todayHelsinki = (now = new Date()) =>
   now.toLocaleString("sv-SE", { timeZone: "Europe/Helsinki" }).slice(0, 10);
 
-function isBankDay(d) {
+// Liikkuvat pankkipyhät: pitkäperjantai, 2. pääsiäispäivä, helatorstai, juhannusaatto.
+// Ilman näitä 27.3.2027 (la) siirtyi pitkäperjantaille 26.3., oikea palkkapäivä on to 25.3.
+export function movingHolidays(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  const easter = iso(new Date(Date.UTC(y, month - 1, day)));
+  const midsummerEve = iso(new Date(Date.UTC(y, 5, 19 + ((5 - new Date(Date.UTC(y, 5, 19)).getUTCDay() + 7) % 7))));
+  return [addDays(easter, -2), addDays(easter, 1), addDays(easter, 39), midsummerEve];
+}
+export function isBankDay(d) {
   const wd = d.getUTCDay();
   if (wd === 0 || wd === 6) return false;
-  return !FIXED_HOLIDAYS.includes(iso(d).slice(5));
+  const s = iso(d);
+  return !FIXED_HOLIDAYS.includes(s.slice(5)) && !movingHolidays(d.getUTCFullYear()).includes(s);
 }
 function effectivePayday(y, m0, day) {
   const d = new Date(Date.UTC(y, m0, day));
