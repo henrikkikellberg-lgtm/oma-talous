@@ -1,0 +1,46 @@
+"""Rakentaa D1-importin Lidl Plus -digikuiteista (store_receipts + purchase_items, source='lidl-plus').
+
+Käyttö: python3 lidl_sql.py <lidl-receipts.json> <out.sql>
+"""
+import json
+import re
+import sys
+
+from lidl_parse import parse_receipt
+from s_etukortti_sql import q, PRIVATE
+
+
+def main(src, dst):
+    d = json.load(open(src))
+    out = ['-- Lidl Plus -digikuitit → D1 (generoitu, älä muokkaa käsin)', f"-- Lähde: {src}, haettu {d.get('fetched', '')}", '']
+    for r in d['receipts']:
+        items, total = parse_receipt(r)
+        date = r['ts'][:10]
+        raw = []
+        for l in r['rows']:
+            if PRIVATE.search(l):
+                continue
+            raw.append(l)
+            if re.match(r'^\s*yhteensä\b', l, re.I):
+                break
+        out.append('INSERT OR IGNORE INTO store_receipts (receipt_id,source,ts,date,store,store_code,total,raw_rows) VALUES ('
+                   + ','.join(q(x) for x in [r['id'], 'lidl-plus', r['ts'], date, r['place'], r.get('placeCode') or None, total,
+                                              json.dumps(raw, ensure_ascii=False)]) + ');')
+        for n, it in enumerate(items, 1):
+            out.append('INSERT OR IGNORE INTO purchase_items (receipt_id,line_no,date,store,name,kind,qty,unit,unit_price,amount,normal_price,discount,discount_type,ean) VALUES ('
+                       + ','.join(q(x) for x in [r['id'], n, date, r['place'], it['name'], it['kind'], it.get('qty'), it.get('unit'),
+                                                  it.get('unit_price'), it['amount'], it.get('normal_price'), it.get('discount'),
+                                                  it.get('discount_type'), None]) + ');')
+    out += ['', 'UPDATE store_receipts SET transaction_id = (',
+            '  SELECT t.id FROM transactions t',
+            '  WHERE ABS(t.amount + store_receipts.total) < 0.005',
+            "    AND t.date BETWEEN store_receipts.date AND date(store_receipts.date, '+4 day')",
+            '    AND t.id NOT IN (SELECT transaction_id FROM store_receipts s2 WHERE s2.transaction_id IS NOT NULL)',
+            '  ORDER BY t.date LIMIT 1)',
+            "WHERE transaction_id IS NULL AND source = 'lidl-plus';", '']
+    open(dst, 'w').write('\n'.join(out))
+    print(f'{len(d["receipts"])} kuittia → {dst}')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1], sys.argv[2])

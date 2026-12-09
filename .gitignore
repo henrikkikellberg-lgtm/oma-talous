@@ -31,3 +31,5 @@ Thumbs.db
 
 # S-Etukortin kuitti-importit (henkilökohtainen ostodata)
 kuitit/s-etukortti/*.sql
+kuitit/lidl/*.sql
+__pycache__/
