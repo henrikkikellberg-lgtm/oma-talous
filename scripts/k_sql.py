@@ -4,6 +4,8 @@ Käyttö: pdftotext -layout kuitti.pdf → txt-kansio, sitten
         python3 k_sql.py <txt-kansio> <out.sql> [receipts.json]
 """
 import json
+
+from product_rules import map_sql
 import sys
 
 from k_parse import main as parse_dir
@@ -29,6 +31,7 @@ def main(src, dst, json_out=None):
                        + ','.join(q(x) for x in [r['id'], it['line_no'], date, r['place'], it['name'], it['kind'], it.get('qty'),
                                                   it.get('unit'), it.get('unit_price'), it['amount'], it.get('normal_price'),
                                                   it.get('discount'), it.get('discount_type'), None]) + ');')
+    item_names = [it['name'] for it in items if it['kind'] == 'item']
     out += ['', 'UPDATE store_receipts SET transaction_id = (',
             '  SELECT t.id FROM transactions t',
             '  WHERE ABS(t.amount + store_receipts.total) < 0.005',
@@ -36,6 +39,7 @@ def main(src, dst, json_out=None):
             '    AND t.id NOT IN (SELECT transaction_id FROM store_receipts s2 WHERE s2.transaction_id IS NOT NULL)',
             '  ORDER BY t.date LIMIT 1)',
             "WHERE transaction_id IS NULL AND source = 'k-plussa';", '']
+    out += ['', '-- Tuotteiden normalisointi (migraatio 012 ajettava ensin)'] + map_sql(item_names)
     open(dst, 'w').write('\n'.join(out))
     if json_out:
         json.dump(dict(kind='k-plussa-receipts', receipts=receipts), open(json_out, 'w'), ensure_ascii=False, indent=1)

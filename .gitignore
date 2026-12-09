@@ -35,3 +35,4 @@ kuitit/lidl/*.sql
 __pycache__/
 kuitit/k-ryhma/*.sql
 kuitit/k-ryhma/txt/
+kuitit/*.sql

@@ -3,6 +3,8 @@
 Käyttö: python3 lidl_sql.py <lidl-receipts.json> <out.sql>
 """
 import json
+
+from product_rules import map_sql
 import re
 import sys
 
@@ -31,6 +33,7 @@ def main(src, dst):
                        + ','.join(q(x) for x in [r['id'], n, date, r['place'], it['name'], it['kind'], it.get('qty'), it.get('unit'),
                                                   it.get('unit_price'), it['amount'], it.get('normal_price'), it.get('discount'),
                                                   it.get('discount_type'), None]) + ');')
+    item_names = [it['name'] for r in d['receipts'] for it in parse_receipt(r)[0] if it['kind'] == 'item']
     out += ['', 'UPDATE store_receipts SET transaction_id = (',
             '  SELECT t.id FROM transactions t',
             '  WHERE ABS(t.amount + store_receipts.total) < 0.005',
@@ -38,6 +41,7 @@ def main(src, dst):
             '    AND t.id NOT IN (SELECT transaction_id FROM store_receipts s2 WHERE s2.transaction_id IS NOT NULL)',
             '  ORDER BY t.date LIMIT 1)',
             "WHERE transaction_id IS NULL AND source = 'lidl-plus';", '']
+    out += ['', '-- Tuotteiden normalisointi (migraatio 012 ajettava ensin)'] + map_sql(item_names)
     open(dst, 'w').write('\n'.join(out))
     print(f'{len(d["receipts"])} kuittia → {dst}')
 

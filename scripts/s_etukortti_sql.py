@@ -1,9 +1,11 @@
 """Rakentaa D1-importin S-Etukortin kuiteista: store_receipts + purchase_items.
 
-Käyttö: python3 s_etukortti_sql.py <receipts.json> <out.sql>
+Käyttö: python3 build_sql.py <receipts.json> <out.sql>
 Idempotentti (INSERT OR IGNORE), joten saman vuoden voi ajaa uudelleen uusilla kuiteilla.
 """
 import json
+
+from product_rules import map_sql
 import re
 import sys
 
@@ -47,6 +49,7 @@ def main(src, dst):
                 + ','.join(q(x) for x in [r['id'], n, date, store, it['name'], it['kind'], it.get('qty'), it.get('unit'),
                                            it.get('unit_price'), it['amount'], it.get('normal_price'), it.get('discount'),
                                            it.get('discount_type'), it.get('ean')]) + ');')
+    item_names = [it['name'] for r in d['receipts'] for it in parse_receipt(r) if it['kind'] == 'item']
     out += ['',
             '-- Linkitä kuitti pankkitapahtumaan: sama summa, kuittipäivä … +4 pv (pankin kirjauspäivä voi laahata).',
             '-- Yhteistilin (S-Pankki) ostot eivät ole oma-talous-kannassa → jäävät NULLiksi.',
@@ -58,6 +61,7 @@ def main(src, dst):
             '  ORDER BY t.date LIMIT 1)',
             "WHERE transaction_id IS NULL AND source = 's-etukortti';",
             '']
+    out += ['', '-- Tuotteiden normalisointi (migraatio 012 ajettava ensin)'] + map_sql(item_names)
     open(dst, 'w').write('\n'.join(out))
     print(f'{len(d["receipts"])} kuittia → {dst}')
 
