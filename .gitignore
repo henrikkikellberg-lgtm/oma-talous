@@ -28,3 +28,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# S-Etukortin kuitti-importit (henkilökohtainen ostodata)
+kuitit/s-etukortti/*.sql
