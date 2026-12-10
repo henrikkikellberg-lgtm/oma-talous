@@ -1728,6 +1728,7 @@ function mortgageSplit(tx) {
   if (korko > 0) splits.push({label:'Korko ja kulut', cat:'Luotot — korko', type:'needs', amount:korko});
   return {cat:'Asuntolaina — lyhennys', type:'savings', splits};
 }
+const LUNCH_MAX = 17; // € — ravintolaostos alle tämän = Lounas
 function categorizeTx(tx) {
   const txt = ((tx.payee||'')+' '+(tx.selitys||'')+' '+(tx.viesti||'')).toLowerCase();
   // Vuokratili pidetään erillään henkilökohtaisesta analytiikasta: kategoria
@@ -1779,6 +1780,8 @@ function categorizeTx(tx) {
       if (r.type === 'neutral' && tx.amount < 0 && accountByKey(tx.account)?.kind === 'credit') {
         return {cat:'— Kategorisoimatta', type:'flag'};
       }
+      // Ravintolaostos alle LUNCH_MAX € = lounas (sama sääntö API:n categorize():ssa).
+      if (r.cat === 'Ravintolat' && tx.amount < 0 && -tx.amount < LUNCH_MAX) return {cat:'Lounas', type:r.type};
       return {cat:r.cat, type:r.type};
     }
   }

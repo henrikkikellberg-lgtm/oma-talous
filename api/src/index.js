@@ -1076,6 +1076,16 @@ const CARD_PAYMENT_IBANS = [
   'fi6240553320003403',   // Finnair Visa (Aktia Bank Abp)
 ];
 
+// Ravintolaostos alle LUNCH_MAX € = lounas (Obelix, Riihitahti ym. ovat sekä lounas- että
+// illallispaikkoja; tavallinen lounas ~14 €). Sama sääntö app/index.html categorizeTx():ssä.
+const LUNCH_MAX = 17;
+function lunchAdjust(res, tx) {
+  if (res && res.cat === 'Ravintolat' && !res.splits && tx.amount < 0 && -tx.amount < LUNCH_MAX) {
+    return {cat:'Lounas', type:res.type};
+  }
+  return res;
+}
+
 function categorize(tx, rules) {
   const txt = ((tx.payee||'')+' '+(tx.selitys||'')+' '+(tx.viesti||'')).toLowerCase();
   if (RENTAL_ACCTS.includes(tx.account)) return categorizeRental(tx);
@@ -1177,7 +1187,7 @@ function categorize(tx, rules) {
     if (res.type === 'neutral' && tx.amount < 0 && CREDIT_ACCTS.includes(tx.account)) {
       return {cat:'— Kategorisoimatta', type:'flag'};
     }
-    return res;
+    return lunchAdjust(res, tx);
   }
   if (tx.amount>0) {
     // Positiivinen luottotilin kirjaus ilman sääntöä = todennäköisesti palautus → tarkistettavaksi, ei tuloksi
