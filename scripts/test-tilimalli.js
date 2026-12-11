@@ -13,7 +13,7 @@ const sandbox={localStorage:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=
 document:{getElementById:id=>(els[id]=els[id]||mk()),querySelectorAll:()=>[],querySelector:()=>mk(),addEventListener(){},createElement:()=>mk(),body:mk(),visibilityState:'hidden'},
 window:{addEventListener(){},fetch:()=>Promise.reject(new Error('no net')),location:{href:''}},navigator:{onLine:true},fetch:()=>Promise.reject(new Error('no net')),
 setTimeout,clearTimeout,setInterval,clearInterval,console,Date:FakeDate,Math,JSON,Intl};
-sandbox.globalThis=sandbox;vm.createContext(sandbox);vm.runInContext(body,sandbox);
+sandbox.globalThis=sandbox;vm.createContext(sandbox);vm.runInContext(fs.readFileSync("app/kulutus.js","utf8"),sandbox);vm.runInContext(body,sandbox);
 const run=c=>vm.runInContext(c,sandbox);
 const J=c=>JSON.parse(run('JSON.stringify('+c+')'));
 let fails=0;

@@ -92,6 +92,9 @@ Revolutiin 1 250 €/jakso, josta 200 € sijoituksiin → elämiseen **1 050 �
 | Arki | 355 €/jakso | VR-junat (Riihimäki–Hki, Kuopio) + **VR-sarjalippu ~105 €/jakso** (~122 €/5 vk, ostetaan Arki-kortilla) — 24.11.2026 alkaen (oli 250) |
 | Riennot | kortiton | ylijäämät / raskaammat kuukaudet |
 
+**Taskujen kategoriat (11.12.2026, `settings.pockets.cats`)** — luottokortilla, Perukselta tai Säästötililtä maksettu saman kategorian osto lasketaan taskun todelliseen kulutukseen ("ohi"):
+Ulkona = Ravintolat, Lounas, Baarit, Kahvilat, Alkoholi · Päivittäistavarat · Arki = Liikkuminen — arki, Terveys, Kauneus ja hyvinvointi, Harrastukset, Liikunta · Muut = Ostokset, Kulttuuri ja viihde. Matkailu ja laskut eivät kuulu taskuihin. Ylijäämä Riennoihin = taskun saldo − ohi.
+
 Havainto 11/2026: 1 050 € on ollut liian tiukka. Ehdotettu siirto Ulkona → Arki.
 
 ## Kiinteät kulut (Perustili, maksaa yksin kaiken asumisen)

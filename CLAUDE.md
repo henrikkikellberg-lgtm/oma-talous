@@ -337,6 +337,15 @@ Suoja lisätty `categorize()`:en (API ja frontend, v1.13.1): **luottotilillä ne
 - **Vanha kulutustilin ote** (`tmStaleChecking`, > 3 pv): viikkokortti ja kassavirta kertovat sen ("Tiliote tuotu vain Revolut 11.11. asti") eivätkä näytä nollaostoja todellisena.
 - Testi: `node scripts/test-tilimalli.js` (12.11.2026 tilanne mallinnettuna).
 
+### Yhteinen kulutuslaskenta `app/kulutus.js` (v1.35.0)
+
+- **Yksi totuus** taskuille, splitien purulle ja kategoriasummille. Sovellus lataa sen `<script src="kulutus.js">`, sähköpostiraportti importtaa (`mail/src/report.js` → `import "../../app/kulutus.js"`, wrangler bundlaa), Claude-skill ajaa raportin `scripts/kulutus.mjs`:llä. Classic-skripti, joka asettaa `globalThis.Kulutus` — toimii sekä selaimessa että ES-moduulin sivuvaikutusimporttina. **Muuta taskulaskentaa vain täällä**, muuten appi, sähköposti ja skill erkanevat.
+- **Taskun kategoriat** `settings.pockets[nimi].cats` (D1, JSON). 11.12.2026: Ulkona = Ravintolat, Lounas, Baarit, Kahvilat, Alkoholi · Päivittäistavarat · Arki = Liikkuminen — arki, Terveys, Kauneus ja hyvinvointi, Harrastukset, Liikunta · Muut ostokset/viihde = Ostokset, Kulttuuri ja viihde. Taskujen ulkopuolella: laskut (Asuminen, Suoratoisto & liittymät, Luotot, Vakuutukset) ja **Matkailu — harrastus** (matkat seurataan Matkat-näkymässä). Kortiton Riennot = `{"cadence":"reserve"}`, ei kategorioita.
+- **Kohdistus (`attribute`)**: rivi kuuluu korkeintaan yhdelle taskulle. Taskusta maksettu → se tasku (kategoriasta riippumatta). Muualta maksettu (luottokortti, Perus, Säästötili, Revolutin päätili) ja kategoria jonkin taskun listalla → sen taskun **ohi**. Todellinen = taskusta + ohi; budjetin ylitys ja appin palkki lasketaan todellisesta. Takaisinmaksut (+) netottavat ohi-summaa.
+- **Ylijäämä Riennoihin** = max(0, taskun saldo − ohi). 11/2026: taskuihin jäi 55 €, mutta Pueblo + Papa Albert 124 € luotolla → oikea ylijäämä Ulkonalle 0.
+- **Liikunta** (v1.35.0) erotettiin Harrastuksista ja Matkailusta: Riihimäen kaupunki (uimahalli) ja FLEX; säännöt 18, 209, 346 päivitetty D1:ssä.
+- Testit: `node scripts/test-kulutus.mjs` (kohdistus, ylijäämä, splitit, kategoriat) · `node --no-warnings scripts/test-kulutus-cli.mjs` (tiivistetty D1-dumppi = sama raportti kuin koko kanta).
+
 ### Tarkistuslista ennen kuin vastaat "mihin raha meni"
 
 0. **Ohita holdissa olevat tilit (`accounts.on_hold = 1`).** Älä huomauta niiden tiliotteen iästä, älä kehota tuomaan niitä äläkä spekuloi puuttuvista ostoista. 31.10.2026 alkaen holdissa: **OP Visa Credit** (`OPCredit` — ei ostoja elokuun 2026 jälkeen, vain korko + tilinhoitomaksu + lyhennys) ja **Finnair Visa** (nollattu). Saldot ja velka lasketaan normaalisti. Jos holdissa olevalle tilille ilmestyy uusi ostorivi tai käyttötililtä lähtee sen laskun maksu, joka ei ole tavallinen lyhennys, mainitse se kerran — muuten ei mitään.

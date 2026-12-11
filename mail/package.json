@@ -7,7 +7,7 @@
     "deploy": "wrangler deploy",
     "tail": "wrangler tail oma-talous-mail",
     "test": "node test/parse-pdf.mjs",
-    "test:report": "node --no-warnings test/report.test.mjs"
+    "test:report": "node --no-warnings test/report.test.mjs && node ../scripts/test-kulutus.mjs && node --no-warnings ../scripts/test-kulutus-cli.mjs"
   },
   "dependencies": {
     "mimetext": "^3.0.28",

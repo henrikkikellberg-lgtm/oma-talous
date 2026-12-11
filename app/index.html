@@ -691,9 +691,11 @@ tr:hover td{background:var(--surface2)}
   </div>
 </div>
 
+<!-- Yhteinen kulutuslaskenta: sama tiedosto ajaa sähköpostiraportin ja Claude-skillin (v1.35.0) -->
+<script src="kulutus.js"></script>
 <script>
 // ── CONFIG ─────────────────────────────────────────────────────────────────
-const APP_VERSION = '1.26.3';
+const APP_VERSION = '1.35.0';
 const API_BASE = 'https://oma-talous-api.henrikki-kellberg.workers.dev';
 // Salasana ei ole enää kovakoodattu — luetaan localStoragesta kirjautumisen jälkeen.
 let API_SECRET = (typeof localStorage !== 'undefined' && localStorage.getItem('ot_secret')) || '';
@@ -729,6 +731,7 @@ const CATS = [
   {name:'Kahvilat',               type:'wants',   icon:'☕'},
   {name:'Kauneus ja hyvinvointi', type:'wants',   icon:'💇'},
   {name:'Harrastukset',           type:'wants',   icon:'🎯'},
+  {name:'Liikunta',               type:'wants',   icon:'🏊'},
   {name:'Kulttuuri ja viihde',    type:'wants',   icon:'🎬'},
   {name:'Matkailu — harrastus',   type:'wants',   icon:'✈️'},
   {name:'Muut',                   type:'wants',   icon:'📦'},
@@ -865,9 +868,9 @@ const DEF_RULES = [
   {kw:'hbo',cat:'Kulttuuri ja viihde',type:'wants'},
   {kw:'viaplay',cat:'Kulttuuri ja viihde',type:'wants'},
   // ── Harrastukset (wants) ──
-  {kw:'kuntosali',cat:'Harrastukset',type:'wants'},
-  {kw:'elixia',cat:'Harrastukset',type:'wants'},
-  {kw:'fitness24',cat:'Harrastukset',type:'wants'},
+  {kw:'kuntosali',cat:'Liikunta',type:'wants'},
+  {kw:'elixia',cat:'Liikunta',type:'wants'},
+  {kw:'fitness24',cat:'Liikunta',type:'wants'},
   {kw:'xxl',cat:'Harrastukset',type:'wants'},
   {kw:'intersport',cat:'Harrastukset',type:'wants'},
   // ── Lemmikit (needs) ──
@@ -2346,32 +2349,16 @@ function tmPocketName(t) {
   return (t.account === tm('spend_account') && i > 0) ? v.slice(i + 3) : null;
 }
 function tmPocketCfg(name) { return ((tm('pockets') || {})[name]) || {}; }
+// Laskenta jaetussa moduulissa (app/kulutus.js, v1.35.0) — sama koodi ajaa sähköpostiraportin
+// ja Claude-skillin. Taskun "ohi" = taskun kategorioiden ostot muilta korteilta ja tileiltä.
 function computePockets() {
   const key = tm('spend_account'), acc = accountByKey(key), cfg = tm('pockets') || {};
   const cur = fitPeriod(0), through = tmThrough(key);
-  const elapsed = Math.max(tmDays(cur.startISO, through) + 1, 1);
-  const daysLeft = Math.max(tmDays(through, cur.endISO) - 1, 0);
-  const rows = ptxs().filter(t => t.account === key);
-  const names = new Set();
-  rows.forEach(t => { const n = tmPocketName(t); if (n) names.add(n); });
-  Object.keys(cfg).forEach(n => names.add(n));
-  const pockets = [...names].map(name => {
-    const c = cfg[name] || {};
-    const pr = rows.filter(t => tmPocketName(t) === name);
-    const balance = tmSum(pr, t => +t.amount || 0);
-    const spent = -tmSum(pr.filter(t => inPeriod(t, cur) && t.date <= through && ['needs', 'wants', 'financing'].includes(t.type)), t => t.amount);
-    const role = c.cadence === 'reserve' ? 'reserve' : 'spend';
-    const cadence = c.cadence || 'period', wd = c.weekday ?? 5, fill = +c.fill || 0;
-    const week = cadence === 'week';
-    const fillsLeft = week ? tmCountWeekday(tmAddDays(through, 1), cur.endISO, wd) : 0;
-    const budget = fill * (week ? tmCountWeekday(cur.startISO, cur.endISO, wd) : (cadence === 'period' ? 1 : 0));
-    const upcoming = fill * fillsLeft;
-    const pace = role === 'spend' ? Math.max(spent, 0) / elapsed : 0;
-    const forecast = balance + upcoming - pace * daysLeft;
-    const runOut = (role === 'spend' && pace > 0 && forecast < 0) ? tmAddDays(through, Math.max(Math.round((balance + upcoming) / pace), 0)) : null;
-    return { name, role, balance, spent, pace, fill, cadence, weekday: wd, fillsLeft, upcoming, budget, forecast, runOut,
-      usedPct: budget > 0 ? spent / budget : null };
-  }).sort((a, b) => (a.role === b.role ? a.forecast - b.forecast : a.role === 'spend' ? -1 : 1));
+  const all = ptxs();
+  const R = Kulutus.pocketSummary({ cfg, spendAccount: key, rows: all.filter(t => t.account === key),
+    periodRows: all.filter(t => inPeriod(t, cur)), start: cur.startISO, through, endPay: cur.endISO });
+  const elapsed = R.elapsed, daysLeft = R.daysLeft;
+  const pockets = R.list;
   const total = balanceOf(key);
   const inPockets = tmSum(pockets, p => p.balance);
   const reserved = tmSum(pockets, p => p.upcoming);
@@ -2383,7 +2370,8 @@ function computePockets() {
     // kuuluu ennusteeseen. Ennen taskut −50 € ja "Ei riitä", vaikka päätilillä oli 112 € vapaana.
     forecast: pockets.length ? tmSum(sp, p => p.forecast) + (total - inPockets - reserved) : total - (spent / elapsed) * daysLeft,
     pocketsForecast: tmSum(sp, p => p.forecast),
-    pace: spent / elapsed, perDay: daysLeft ? total / daysLeft : total, spent };
+    pace: spent / elapsed, perDay: daysLeft ? total / daysLeft : total, spent,
+    off: R.off, surplus: R.surplus, budget: R.budget };
 }
 // Ehdotus: ylijäämäisistä taskuista vajaisiin, pienin vaje ensin (mahdollisimman moni kuntoon).
 // Pelkkä ehdotus — siirron tekee käyttäjä pankissa.
@@ -2524,9 +2512,10 @@ function tmToggle(k) {
 // Laskutili oletuksena pienenä, kulutustili auki
 function tmIsClosed(k) { return tmCollapse[k] === undefined ? k === 'bills' : !!tmCollapse[k]; }
 function tmPocketRowHTML(p, P, withMarker) {
-  const used = p.usedPct === null ? (p.balance + p.spent > 0 ? p.spent / (p.balance + p.spent) : 0) : p.usedPct;
+  // Palkki = todellinen käyttö (taskusta + ohi) budjetista, jotta kortilla maksettu ei näytä säästöltä.
+  const used = p.realPct === null ? (p.balance + p.spent > 0 ? p.spent / (p.balance + p.spent) : 0) : p.realPct;
   const elapsedPct = Math.min(P.elapsed / Math.max(P.periodLen, 1), 1) * 100;
-  const c = p.role === 'reserve' ? 'var(--blue)' : p.forecast < -1 ? 'var(--red)' : used > elapsedPct / 100 + 0.1 ? 'var(--gold)' : 'var(--green)';
+  const c = p.role === 'reserve' ? 'var(--blue)' : (p.forecast < -1 || (p.budget && p.real > p.budget + 1)) ? 'var(--red)' : used > elapsedPct / 100 + 0.1 ? 'var(--gold)' : 'var(--green)';
   const fillTxt = p.role === 'reserve' ? 'kortiton · ylijäämät'
     : p.cadence === 'week' ? `täyttö ${eur(p.fill)} ${WEEKDAYS_FI[p.weekday]}` : (p.fill ? `${eur(p.fill)} / jakso` : 'täyttöä ei asetettu');
   const right = p.role === 'reserve' ? ''
@@ -2542,7 +2531,17 @@ function tmPocketRowHTML(p, P, withMarker) {
     </div>
     <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px">
       <span>${p.role === 'spend' && p.spent ? eur(p.pace) + '/pv · ' : ''}${fillTxt}</span>${right}</div>
+    ${p.off >= 0.5 ? `<div style="font-size:11px;color:var(--red);margin-top:2px">+${eur(p.off)} taskun ohi (${esc(tmOffTop(p))}) → todellinen ${eur(p.real)}${p.budget ? ' / ' + eur(p.budget) : ''}</div>` : ''}
   </div>`;
+}
+// Taskun ohi maksetut isoimmat (maksunsaaja tai luottokortin kauppias)
+function tmOffTop(p) {
+  const by = {};
+  (p.offRows || []).forEach(t => {
+    const n = (accountByKey(t.account)?.kind === 'credit' && t.selitys ? t.selitys : (t.payee || t.cat || '')).replace(/\s{2,}.*$/, '').slice(0, 18);
+    by[n] = (by[n] || 0) - t.amount;
+  });
+  return Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([n, v]) => `${n} ${Math.round(v)}`).join(', ');
 }
 
 // ── UI: Koti, kaksitilimallin kortit ──────────────────────────────────────────────
@@ -2697,10 +2696,11 @@ function renderTaskut() {
     <div class="sum-card" style="margin-bottom:12px">
       <div class="sum-label">Jakso yhteensä</div>
       <table style="width:100%;border-collapse:collapse;font-size:12px;margin-top:6px">
-        <thead><tr style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em"><th style="text-align:left;font-weight:500;padding-bottom:6px">Tasku</th><th style="text-align:right;font-weight:500">Budjetti</th><th style="text-align:right;font-weight:500">Käytetty</th><th style="text-align:right;font-weight:500">Ennuste</th></tr></thead>
-        <tbody>${sp.map(p => `<tr style="border-top:.5px solid var(--surface2)"><td style="padding:6px 0">${esc(p.name)}</td><td style="text-align:right">${p.budget ? Math.round(p.budget) : '–'}</td><td style="text-align:right">${Math.round(p.spent)}</td><td style="text-align:right;color:${tmColor(p.forecast)}">${tmInt(p.forecast)}</td></tr>`).join('')}
-          <tr style="border-top:.5px solid var(--border);font-weight:500"><td style="padding:6px 0">Yhteensä</td><td style="text-align:right">${Math.round(tmSum(sp, p => p.budget))}</td><td style="text-align:right">${Math.round(P.spent)}</td><td style="text-align:right;color:${tmColor(P.forecast)}">${tmInt(P.forecast)}</td></tr></tbody>
+        <thead><tr style="color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.05em"><th style="text-align:left;font-weight:500;padding-bottom:6px">Tasku</th><th style="text-align:right;font-weight:500">Budjetti</th><th style="text-align:right;font-weight:500">Taskusta</th><th style="text-align:right;font-weight:500">Ohi</th><th style="text-align:right;font-weight:500">Ennuste</th></tr></thead>
+        <tbody>${sp.map(p => `<tr style="border-top:.5px solid var(--surface2)"><td style="padding:6px 0">${esc(p.name)}</td><td style="text-align:right">${p.budget ? Math.round(p.budget) : '–'}</td><td style="text-align:right">${Math.round(p.spent)}</td><td style="text-align:right;color:${p.off >= 0.5 ? 'var(--red)' : 'var(--dim)'}">${p.off >= 0.5 ? Math.round(p.off) : '–'}</td><td style="text-align:right;color:${tmColor(p.forecast)}">${tmInt(p.forecast)}</td></tr>`).join('')}
+          <tr style="border-top:.5px solid var(--border);font-weight:500"><td style="padding:6px 0">Yhteensä</td><td style="text-align:right">${Math.round(tmSum(sp, p => p.budget))}</td><td style="text-align:right">${Math.round(P.spent)}</td><td style="text-align:right">${Math.round(P.off) || '–'}</td><td style="text-align:right;color:${tmColor(P.forecast)}">${tmInt(P.forecast)}</td></tr></tbody>
       </table>
+      <div style="font-size:11px;color:var(--muted);margin-top:8px;line-height:1.5">Ohi = taskun kategoriat maksettuna muulta kortilta tai tililtä. Ylijäämä Riennoihin jakson lopussa: ${eur(P.surplus)} (saldo − ohi).</div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn btn-secondary" onclick="openPayModal()">Palkkapäivän jako</button>

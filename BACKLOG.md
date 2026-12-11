@@ -2,6 +2,12 @@
 
 ---
 
+## v1.35.0 — Taskujen todellinen kulutus + yhteinen laskenta ✅ TEHTY 11.12.2026
+
+- `app/kulutus.js`: yksi laskentamoduuli sovellukselle, sähköpostiraportille ja Claude-skillille (`scripts/kulutus.mjs`). Taskuille kategorialistat; muualta maksetut saman kategorian ostot = "ohi" ja lasketaan taskun todelliseen kulutukseen. Ylijäämä Riennoihin = saldo − ohi. Raporttiin kategoriat kaikilta tileiltä (josta Revolut) ja tasku. Uusi kategoria Liikunta.
+- **Deploy:** app lähtee pushista; sähköpostiraportti vaatii `cd mail && npx wrangler deploy`.
+- **Jatkoon:** taskujen kategorioiden muokkaus Tilimalli-modaaliin (nyt D1:ssä); etusivun keventäminen yhteen laskelmaan (Tulot − Kulutus − Säästöt = Palkasta jäi + taskujen ohi + velanmaksu); `api` `/report`-endpoint, jolloin skill ei tarvitse D1-dumppia.
+
 ## v1.26.0 — Tilimalli, taskut, toistuvat maksut ✅ TEHTY 17.11.2026
 
 - Laskutili + kulutustili -malli (valinnainen), laskutilin ennuste ilman päivätahtia, taskukohtaiset ennusteet ja Tasaa-ehdotus, Taskut-välilehti, palkkapäivän jako, toistuvien maksujen tunnistus (+ käsin lisätyt erät), budjettikehys (säästö ensin / 50/30/20 / oma), kassavirtaan kulutus tileittäin ja rahan reitti. Korjattu: runway (kiinteät pois päivätahdista), `fixedKey` (Spotify). Ks. CLAUDE.md.

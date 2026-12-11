@@ -2,6 +2,10 @@
 // Lukee D1:stä (vain luku) ja tuottaa tekstiraportin. Säännöt peilaavat frontendin
 // logiikkaa (app/index.html): periodBounds/dashWindow, expandTx, monthSummary,
 // wealthChange, tmInvestedFromIncome, staleAccounts. Ei tekoälyä — pelkkää laskentaa.
+// Taskut, kategoriat ja splitit tulevat jaetusta moduulista app/kulutus.js (v1.35.0):
+// sama koodi ajaa sovelluksen, tämän raportin ja Claude-skillin (scripts/kulutus.mjs).
+import "../../app/kulutus.js";
+const K = globalThis.Kulutus;
 
 export const FRESH_DAYS = 5;
 const FIXED_HOLIDAYS = ["01-01", "01-06", "05-01", "12-06", "12-24", "12-25", "12-26"];
@@ -71,14 +75,7 @@ const sum = (list, f = (t) => t.amount) => list.reduce((s, t) => s + (+f(t) || 0
 const stripIcon = (c) => String(c || "").replace(/^[^\p{L}\d—]+/u, "").trim();
 const parseJson = (v, fb) => { try { return v ? JSON.parse(v) : fb; } catch { return fb; } };
 
-function expandTx(t) {
-  const splits = parseJson(t.splits, null);
-  if (Array.isArray(splits) && splits.length) {
-    const sign = t.amount < 0 ? -1 : 1;
-    return splits.map((s) => ({ ...t, cat: s.cat, type: s.type, amount: sign * Math.abs(+s.amount || 0), splitLabel: s.label }));
-  }
-  return [t];
-}
+const expandTx = K.expandTx;
 
 async function loadSettings(env) {
   const { results } = await env.DB.prepare("SELECT key, value FROM settings").all();
@@ -234,7 +231,7 @@ export async function periodReport(env, today = todayHelsinki()) {
   const prev = await loadTx(env, PW.start, PW.lastDay, acc);
   const PB = buckets(prev.tx, S, acc, await recurringBillKeys(env, S, PW));
 
-  const P = await pockets(env, S, W, acc);
+  const P = await pockets(env, S, W, acc, cur.raw.map((t) => ({ ...t, cat: stripIcon(t.cat) })));
   const pocketBudget = P ? sum(P.list.filter((p) => p.role === "spend"), (p) => p.budget) : 0;
 
   // Ennuste (v1.29.0) toteutuneista ja suunnitelmasta, ei kulutustahdista:
@@ -321,14 +318,29 @@ export async function periodReport(env, today = todayHelsinki()) {
 
   if (P) {
     L.push("");
-    L.push(`TASKUT · käytetty / budjetti · saldo (ote ${ddmm(P.through)})`);
+    L.push(`TASKUT · taskusta + ohi / budjetti · saldo (ote ${ddmm(P.through)})`);
     for (const p of P.list.filter((p) => p.role === "spend")) {
-      const over = p.budget && p.spent > p.budget ? `  ⚠ yli ${r0(p.spent - p.budget)}` : "";
+      const over = p.budget && p.real > p.budget ? `  ⚠ yli ${r0(p.real - p.budget)}` : "";
       const fills = p.fillsLeft ? `, tulossa ${p.fillsLeft}×${r0(p.fill)}` : "";
-      L.push(`${pad(p.name, 20)}${num(p.spent, 5)} / ${pad(r0(p.budget), 4)} saldo ${r0(p.balance)}${fills}${over}`);
+      const off = p.off >= 0.5 ? ` +${r0(p.off)}` : "";
+      L.push(`${pad(p.name, 20)}${num(p.spent, 5)}${off} / ${pad(r0(p.budget), 4)} saldo ${r0(p.balance)}${fills}${over}`);
     }
+    for (const p of P.list.filter((p) => p.role === "reserve")) L.push(`${pad(p.name, 20)}saldo ${r0(p.balance)} (kortiton)`);
     const mainSpent = B.living - sum(P.list, (p) => p.spent);
     if (Math.abs(mainSpent) >= 1) L.push(`${pad("Päätililtä", 20)}${num(mainSpent, 5)}`);
+    if (P.off >= 0.5) {
+      L.push(`ohi = taskun kategoriat muualta maksettuna, yht. ${r0(P.off)} €:`);
+      for (const p of P.list.filter((p) => p.off >= 0.5)) {
+        const items = {};
+        for (const t of p.offRows) { const n = displayName(t, acc).slice(0, 22); items[n] = (items[n] || 0) - t.amount; }
+        const top = Object.entries(items).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n, v]) => `${n} ${r0(v)}`);
+        L.push(`  ${pad(p.name, 18)}${top.join(" · ")}`);
+      }
+    }
+    if (W.daysLeft <= 3) {
+      const sp = P.list.filter((p) => p.role === "spend" && p.balance >= 0.5);
+      if (sp.length) L.push(`YLIJÄÄMÄ RIENNOIHIN ${r0(P.surplus)} € (saldo − ohi): ${sp.map((p) => `${p.name} ${r0(p.surplus)}`).join(" · ")}`);
+    }
   }
 
   // Budjetin ohi eriteltynä tileittäin, isoimmat rivit
@@ -349,10 +361,12 @@ export async function periodReport(env, today = todayHelsinki()) {
   // Palaute: deterministiset havainnot
   const fb = [];
   if (emergencyWarn) fb.push(emergencyWarn);
-  if (P) for (const p of P.list.filter((p) => p.role === "spend" && p.budget && p.spent > p.budget * 1.05)) {
-    fb.push(`${p.name} ylitti budjetin ${r0(p.spent - p.budget)} € (${Math.round((p.spent / p.budget - 1) * 100)} %).`);
+  if (P) for (const p of P.list.filter((p) => p.role === "spend" && p.budget && p.real > p.budget * 1.05)) {
+    fb.push(`${p.name} ylitti budjetin ${r0(p.real - p.budget)} € (${Math.round((p.real / p.budget - 1) * 100)} %)${p.off >= 1 ? `; taskun ohi ${r0(p.off)} €` : ""}.`);
   }
-  for (const b of budgets) {
+  // Vanhat budjettiryhmät vain, jos samannimisellä taskulla ei ole omaa kategorialistaa.
+  const pocketHasCats = (id) => P?.list.some((p) => p.name.toLowerCase() === String(id).toLowerCase() && p.cats.length);
+  for (const b of budgets.filter((b) => !pocketHasCats(b.id))) {
     const cats = parseJson(b.cats, []);
     const rows = cur.tx.filter((t) => isSpend(t) && cats.includes(t.cat));
     const total = -sum(rows);
@@ -375,63 +389,45 @@ export async function periodReport(env, today = todayHelsinki()) {
   if (fb.length) { L.push(""); L.push("PALAUTE"); L.push(...fb.map((f) => `• ${f}`)); }
 
   // Kategoriat yhdelle riville
-  const byCat = {};
-  for (const t of cur.tx.filter(isSpend)) { const c = t.cat.replace(/ — .*/, ""); byCat[c] = (byCat[c] || 0) - t.amount; }
-  const top = Object.entries(byCat).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  L.push("");
-  L.push(`KATEGORIAT  ${top.map(([c, v]) => `${c} ${r0(v)}`).join(" · ")}`);
+  const cats = K.categoryTotals(cur.raw.map((t) => ({ ...t, cat: stripIcon(t.cat) })), { spendAccount: S.spend_account, cfg: S.pockets });
+  if (cats.length) {
+    L.push("");
+    L.push(`KATEGORIAT · kaikki tilit${S.account_model === "split" ? ` (josta ${label(S.spend_account)})` : ""}`);
+    for (const c of cats.slice(0, 10)) {
+      const via = S.account_model === "split" && c.spend >= 0.5 && c.other >= 0.5 ? ` (${r0(c.spend)})` : "";
+      L.push(`${pad(c.cat.slice(0, 22), 23)}${num(c.total, 5)}${via}${c.pocket ? `  → ${c.pocket}` : ""}`);
+    }
+    if (cats.length > 10) L.push(`… +${cats.length - 10} muuta, yht. ${r0(sum(cats.slice(10), (c) => c.total))} €`);
+  }
 
   // Tarkistettavat
   const flagged = cur.raw.filter((t) => t.type === "flag");
   if (flagged.length) L.push(`TARKISTA  ${flagged.length} kategorisoimatonta: ${flagged.slice(0, 3).map((t) => `${ddmm(t.date)} ${t.payee} ${eur(t.amount)}`).join("; ")}`);
 
   return {
-    text: L.join("\n"), window: W, pockets: P,
+    text: L.join("\n"), window: W, pockets: P, categories: cats,
     numbers: { ...Object.fromEntries(Object.entries(B).filter(([k]) => !k.endsWith("Rows"))), prev: { bills: PB.bills, living: PB.living, off: PB.off, pohja: PB.pohja, savedTransfers: PB.savedTransfers, realSaving: PB.realSaving }, forecast, expected: E, upcoming },
   };
 }
 
-// ── Taskut ───────────────────────────────────────────────────────────────────
-const countWeekday = (fromISO, toISO, wd) => {
-  let n = 0;
-  for (let d = fromISO; d < toISO; d = addDays(d, 1)) if (D(d).getUTCDay() === wd) n++;
-  return n;
-};
-async function pockets(env, S, W, acc) {
+// ── Taskut (laskenta: app/kulutus.js pocketSummary) ──────────────────────────
+// periodRows = jakson rivit kaikilta tileiltä (ei vuokratiliä): taskun ohi maksetut
+// saman kategorian ostot (luottokortti, Perus) lasketaan taskun todelliseen kulutukseen.
+async function pockets(env, S, W, acc, periodRows) {
   const key = S.spend_account;
   if (S.account_model !== "split" || !acc[key]) return null;
   const today = W.end;
   const th = acc[key].last_import_through;
   const through = th && th < today ? th : today;
-  const elapsed = Math.max(daysBetween(W.start, through) + 1, 1);
-  const daysLeft = Math.max(daysBetween(through, W.endPay) - 1, 0);
   const { results: rows } = await env.DB.prepare(
-    "SELECT date, viesti, amount, type, splits FROM transactions WHERE account = ? AND date > ?"
+    "SELECT date, account, viesti, amount, type, cat, splits FROM transactions WHERE account = ? AND date > ?"
   ).bind(key, acc[key].opening_date).all();
-  const nameOf = (t) => { const v = t.viesti || "", i = v.indexOf(" · "); return i > 0 ? v.slice(i + 3) : null; };
-  const cfg = S.pockets || {};
-  const names = new Set(Object.keys(cfg));
-  rows.forEach((t) => { const n = nameOf(t); if (n) names.add(n); });
-  const list = [...names].map((name) => {
-    const c = cfg[name] || {};
-    const pr = rows.filter((t) => nameOf(t) === name);
-    const balance = sum(pr);
-    const spent = -sum(pr.flatMap(expandTx).filter((t) => t.date >= W.start && t.date <= through && ["needs", "wants", "financing"].includes(t.type)));
-    const role = c.cadence === "reserve" ? "reserve" : "spend";
-    const cadence = c.cadence || "period", wd = c.weekday ?? 5, fill = +c.fill || 0;
-    const week = cadence === "week";
-    const fillsLeft = week ? countWeekday(addDays(through, 1), W.endPay, wd) : 0;
-    const budget = fill * (week ? countWeekday(W.start, W.endPay, wd) : cadence === "period" ? 1 : 0);
-    const upcoming = fill * fillsLeft;
-    const pace = role === "spend" ? Math.max(spent, 0) / elapsed : 0;
-    const forecast = balance + upcoming - pace * daysLeft;
-    return { name, role, cadence, fill, balance, spent, budget, fillsLeft, upcoming, pace, forecast };
-  }).sort((a, b) => (a.role === b.role ? a.forecast - b.forecast : a.role === "spend" ? -1 : 1));
+  const R = K.pocketSummary({ cfg: S.pockets || {}, spendAccount: key, rows, periodRows, start: W.start, through, endPay: W.endPay });
+  const list = R.list;
   const total = (+acc[key].opening_balance || 0) + sum(rows);
-  const inPockets = sum(list, (p) => p.balance);
-  const reserved = sum(list, (p) => p.upcoming);
-  const mainBal = total - inPockets;
-  const mainFree = mainBal - reserved;
+  const mainBal = total - R.inPockets;
+  const mainFree = mainBal - R.reserved;
   const forecast = sum(list.filter((p) => p.role === "spend"), (p) => p.forecast) + mainFree;
-  return { label: acc[key].label, through, daysLeft, list, total, mainBal, reserved, mainFree, forecast };
+  return { label: acc[key].label, through, daysLeft: R.daysLeft, list, total, mainBal, reserved: R.reserved, mainFree, forecast,
+    off: R.off, surplus: R.surplus };
 }
