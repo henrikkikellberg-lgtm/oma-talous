@@ -1,7 +1,8 @@
 /**
  * oma-talous Workers API
- * Endpoints: /receipts/parse, /transactions/:id/receipt, /quick/parse, /transactions, /summary, /import/csv, /rules, /settings, /trips, /trip_items
+ * Endpoints: /receipts/parse, /transactions/:id/receipt, /quick/parse, /transactions, /summary, /import/csv, /rules, /settings, /trips, /trip_items, /flows
  */
+import { classifyFlows, summarizeFlows, FLOWS } from './flow.js';
 
 // ── CORS ────────────────────────────────────────────────────────────────────
 const CORS = {
@@ -53,6 +54,10 @@ export default {
 
       // Summary
       if (method === 'GET' && path === '/summary') return handleSummary(req, env, url);
+
+      // IT5-A86: rahan reitti (uusi raha vs. vanhat säästöt)
+      if (method === 'GET' && path === '/flows/summary') return handleFlowSummary(env, url);
+      if (method === 'POST' && path === '/flows/recompute') return handleFlowRecompute(req, env);
 
       // Accounts & balances
       if (path === '/accounts') {
@@ -339,6 +344,7 @@ async function handleTxCreate(req, env) {
     try { await linkReceipt(env, tx.id, tx.receipt_key); }
     catch (e) { console.error('receipt link failed', e); }
   }
+  await recomputeFlowsSafe(env, [tx.date]);
   return ok({ id: tx.id });
 }
 
@@ -346,11 +352,22 @@ async function handleTxUpdate(req, env, id) {
   const decodedId = decodeURIComponent(id);
   const updates = await req.json();
   const fields = ['cat','type','payee','amount','date','account','splits','property_id','trip_id','trip_group','share_group'].filter(f=>updates[f]!==undefined);
-  if (!fields.length) return err('Nothing to update');
-  const sets = fields.map(f=>`${f}=?`).join(',');
-  const vals = fields.map(f => f==='splits' ? (updates[f]?JSON.stringify(updates[f]):null) : updates[f]);
-  const result = await env.DB.prepare(`UPDATE transactions SET ${sets} WHERE id=?`).bind(...vals, decodedId).run();
-  if (result.meta?.changes === 0) return err('Transaction not found', 404);
+  // IT5-A86: flow käsin. Arvo → lukitaan (flow_manual = 1); null → takaisin sääntöihin.
+  const flowGiven = updates.flow !== undefined;
+  if (flowGiven && updates.flow !== null && !FLOWS.includes(updates.flow)) return err('Unknown flow');
+  if (!fields.length && !flowGiven) return err('Nothing to update');
+  const before = await env.DB.prepare('SELECT date FROM transactions WHERE id=?').bind(decodedId).first();
+  if (!before) return err('Transaction not found', 404);
+  if (fields.length) {
+    const sets = fields.map(f=>`${f}=?`).join(',');
+    const vals = fields.map(f => f==='splits' ? (updates[f]?JSON.stringify(updates[f]):null) : updates[f]);
+    await env.DB.prepare(`UPDATE transactions SET ${sets} WHERE id=?`).bind(...vals, decodedId).run();
+  }
+  if (flowGiven) {
+    await env.DB.prepare('UPDATE transactions SET flow = ?, flow_manual = ? WHERE id = ?')
+      .bind(updates.flow, updates.flow === null ? 0 : 1, decodedId).run();
+  }
+  await recomputeFlowsSafe(env, [before.date, updates.date].filter(Boolean));
   return ok({ ok: true });
 }
 
@@ -359,7 +376,9 @@ function safeParse(s) { if (!s) return null; try { return JSON.parse(s); } catch
 async function handleTxDelete(req, env, id) {
   const decodedId = decodeURIComponent(id);
   await unlinkReceipts(env, decodedId);
+  const before = await env.DB.prepare('SELECT date FROM transactions WHERE id=?').bind(decodedId).first();
   await env.DB.prepare('DELETE FROM transactions WHERE id=?').bind(decodedId).run();
+  if (before) await recomputeFlowsSafe(env, [before.date]);
   return ok({ ok: true });
 }
 
@@ -466,6 +485,12 @@ async function handleAccountsPut(req, env) {
            a.monthly_target??null).run();
     // Hold päivitetään erikseen ja vain jos kenttä on mukana: vanha välimuistissa
     // oleva frontend lähettää tilin ilman on_holdia, eikä se saa nollata holdia.
+    // IT5-A86: IBAN ja rahan reitin rooli vain kun kenttä on mukana (vanha frontend ei lähetä niitä).
+    if ('iban' in a) await env.DB.prepare('UPDATE accounts SET iban = ? WHERE key = ?').bind(a.iban ? String(a.iban).replace(/\s+/g, '').toUpperCase() : null, a.key).run();
+    if ('flow_role' in a) {
+      const role = ['salary', 'savings', 'reserve', 'rental'].includes(a.flow_role) ? a.flow_role : null;
+      await env.DB.prepare('UPDATE accounts SET flow_role = ? WHERE key = ?').bind(role, a.key).run();
+    }
     if ('on_hold' in a) {
       const hold = a.on_hold ? 1 : 0;
       await env.DB.prepare('UPDATE accounts SET on_hold = ?1, on_hold_since = ?2 WHERE key = ?3')
@@ -473,6 +498,62 @@ async function handleAccountsPut(req, env) {
     }
   }
   return ok({ ok: true });
+}
+
+// ── IT5-A86: RAHAN REITTI ────────────────────────────────────────────────────
+// Luokittelu (api/src/flow.js) ajetaan muutettujen päivien kalenterivuosille.
+// Siirtopari voi ylittää vuodenvaihteen, joten luetaan ±3 pv laajemmin mutta
+// kirjoitetaan vain vuoden rivit. Käsin asetettua (flow_manual = 1) ei kosketa.
+async function recomputeFlows(env, from, to) {
+  const { results: accounts } = await env.DB.prepare('SELECT key, flow_role, iban FROM accounts').all();
+  const pad = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);
+  const { results: txs } = await env.DB.prepare(
+    `SELECT id,date,account,payee,selitys,viesti,amount,cat,type,flow,flow_manual,transfer_pair_id
+       FROM transactions WHERE date BETWEEN ? AND ?`
+  ).bind(pad(from, -3), pad(to, 3)).all();
+  const res = classifyFlows(txs, accounts);
+  const stmts = [];
+  for (const t of txs) {
+    if (t.date < from || t.date > to || t.flow_manual) continue;
+    const c = res.get(t.id);
+    if (!c || (c.flow === t.flow && (c.pair || null) === (t.transfer_pair_id || null))) continue;
+    stmts.push(env.DB.prepare('UPDATE transactions SET flow = ?, transfer_pair_id = ? WHERE id = ?').bind(c.flow, c.pair, t.id));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  return { from, to, read: txs.length, updated: stmts.length };
+}
+
+// Kalenterivuodet, joihin muutetut päivät osuvat. Virhe ei kaada tuontia: puuttuva
+// migraatio 014 tai muu vika jättää flow-kentän ennalleen ja kertoo sen vastauksessa.
+async function recomputeFlowsSafe(env, dates) {
+  const years = [...new Set(dates.filter(Boolean).map(d => String(d).slice(0, 4)))].sort();
+  const out = [];
+  try {
+    for (const y of years) out.push(await recomputeFlows(env, `${y}-01-01`, `${y}-12-31`));
+    return out;
+  } catch (e) {
+    console.error('flow recompute failed', e);
+    return { error: String(e.message || e) };
+  }
+}
+
+async function handleFlowRecompute(req, env) {
+  const body = await req.json().catch(() => ({}));
+  const year = String(body.year || new Date().getFullYear());
+  if (!/^\d{4}$/.test(year)) return err('year = YYYY');
+  return ok(await recomputeFlows(env, `${year}-01-01`, `${year}-12-31`));
+}
+
+// GET /flows/summary?year=2026 → vuoden uusi raha + erittely kuukausittain.
+async function handleFlowSummary(env, url) {
+  const year = url.searchParams.get('year') || String(new Date().getFullYear());
+  if (!/^\d{4}$/.test(year)) return err('year = YYYY');
+  const { results } = await env.DB.prepare(
+    `SELECT flow, substr(date,1,7) AS month, SUM(amount) AS amount FROM transactions
+      WHERE date BETWEEN ? AND ? AND flow IS NOT NULL AND flow NOT IN ('other','internal')
+      GROUP BY flow, month`
+  ).bind(`${year}-01-01`, `${year}-12-31`).all();
+  return ok({ year: +year, ...summarizeFlows(results) });
 }
 
 // Saldo = opening_balance + Σ(tilin tapahtumat joiden date > opening_date)
@@ -525,6 +606,7 @@ async function handleCSVImport(req, env) {
   const { results: rulesRows } = await env.DB.prepare('SELECT kw,cat,type,splits FROM rules ORDER BY priority DESC').all();
   let added = 0;
   let skippedDuplicates = 0;
+  const addedDates = [];
   const claimed = new Set();   // käsin syötetyt rivit jotka jo kuittasivat yhden CSV-rivin
   // Revolutin kaksi vientimuotoa päivää saman ostoksen eri tavoin: "Aloituspäivä"-
   // muoto ostopäivällä, konsolidoitu ote valmistumispäivällä — ero jopa 4 pv
@@ -580,9 +662,11 @@ async function handleCSVImport(req, env) {
       'INSERT INTO transactions (id,date,payee,selitys,viesti,amount,cat,type,source,account,month,splits,property_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
     ).bind(row.id,row.date,row.payee,row.selitys,row.viesti,row.amount,cat.cat,cat.type,row.source,row.account||'Perus',row.month,cat.splits?JSON.stringify(cat.splits):null,propertyId).run();
     added++;
+    addedDates.push(row.date);
   }
   await stampImport(env, rows, account, through);
-  return ok({ added, total: rows.length, skippedDuplicates });
+  const flows = added ? await recomputeFlowsSafe(env, addedDates) : null;
+  return ok({ added, total: rows.length, skippedDuplicates, flows });
 }
 
 // Merkitsee tuontihetken tilikohtaisesti. Ajetaan AINA, myös kun added === 0:

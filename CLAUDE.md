@@ -346,6 +346,14 @@ Suoja lisätty `categorize()`:en (API ja frontend, v1.13.1): **luottotilillä ne
 - **Liikunta** (v1.35.0) erotettiin Harrastuksista ja Matkailusta: Riihimäen kaupunki (uimahalli) ja FLEX; säännöt 18, 209, 346 päivitetty D1:ssä.
 - Testit: `node scripts/test-kulutus.mjs` (kohdistus, ylijäämä, splitit, kategoriat) · `node --no-warnings scripts/test-kulutus-cli.mjs` (tiivistetty D1-dumppi = sama raportti kuin koko kanta).
 
+### Rahan reitti `transactions.flow` (v1.36.0, oma·salkku IT5-A86)
+
+- **Kysymys: paljonko UUTTA rahaa meni säästöön?** `type` ei vastaa siihen (sijoitussiirto on Peruksella `savings`, Säästötilillä `neutral`). `flow` kertoo mistä mihin: `new_money` (palkkatililtä sijoituksiin), `salary_to_savings`, `savings_to_invest` / `invest_to_savings`, `savings_to_spend`, `rental_to_invest`, `internal`, `other`. Logiikka vain `api/src/flow.js`:ssä.
+- **Tilin rooli** `accounts.flow_role`: Perus + Revolut `salary`, Saasto `savings`, Lipas `reserve` (varaukset, EI säästöä), Vuokra `rental`. Uusi tili ilman roolia ei osallistu. IBAN (`accounts.iban`) tunnistaa siirtoparin vastatilin viestistä.
+- **Uusi raha vuodessa** = −Σ new_money + max(0, Σ salary_to_savings + Σ savings_to_spend). Säästötilille palkasta tullut on uutta vain siltä osin kuin sitä ei nostettu kulutukseen; vanhoista säästöistä kulutettu ei vie lukua alle nollan. Siirto säästötililtä sijoituksiin ei ole uutta rahaa.
+- Palautus säästötilille netottaa kulutusta vain, jos samalla tilillä on saman summan kulutusrivi ±14 pv; muu tuntematon sisääntulo on `other`. Luoton nosto, joka maksetaan samana päivänä eteenpäin (koti 10.12.2026), on `internal`.
+- Käsin: `PUT /transactions/:id {flow}` (lukitsee), `{flow:null}` (takaisin sääntöihin). Backfill: `POST /flows/recompute {year}`. Lukija: oma·salkku (`OMA_TALOUS_DB`, read-only) Tuotto-kortissa. Testi: `node scripts/test-flow.mjs`.
+
 ### Tarkistuslista ennen kuin vastaat "mihin raha meni"
 
 0. **Ohita holdissa olevat tilit (`accounts.on_hold = 1`).** Älä huomauta niiden tiliotteen iästä, älä kehota tuomaan niitä äläkä spekuloi puuttuvista ostoista. 31.10.2026 alkaen holdissa: **OP Visa Credit** (`OPCredit` — ei ostoja elokuun 2026 jälkeen, vain korko + tilinhoitomaksu + lyhennys) ja **Finnair Visa** (nollattu). Saldot ja velka lasketaan normaalisti. Jos holdissa olevalle tilille ilmestyy uusi ostorivi tai käyttötililtä lähtee sen laskun maksu, joka ei ole tavallinen lyhennys, mainitse se kerran — muuten ei mitään.

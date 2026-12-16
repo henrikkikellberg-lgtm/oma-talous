@@ -2,6 +2,14 @@
 
 ---
 
+## v1.36.0 — Rahan reitti `transactions.flow` (oma·salkku IT5-A86) ✅ TEHTY 15.12.2026
+
+- `api/src/flow.js`: tilin rooli (`accounts.flow_role` salary/savings/reserve/rental) + `accounts.iban`, siirtoparit (`transfer_pair_id`) ja `flow` säännöistä. Lasketaan tuonnissa ja rivin lisäyksessä/muokkauksessa/poistossa muutettujen päivien kalenterivuodelle; `PUT /transactions/:id {flow}` lukitsee käsin (`flow_manual`), `{flow:null}` palauttaa sääntöihin.
+- `GET /flows/summary?year=` → uusi raha = palkkatileiltä sijoituksiin + max(0, palkasta säästötilille − säästötililtä kulutukseen). `POST /flows/recompute {year}` = backfill.
+- 2026 (testi `scripts/test-flow.mjs`, oikea data): uusi raha 5 985,36 €, säästöistä sijoituksiin 9 423,25 €, vuokratililtä 800 €, säästöistä kulutukseen 9 306,72 €.
+- **Deploy (tehty 15.–16.12.2026):** migraatio 014 ENNEN API:a → `make deploy-api` → backfill. Backfill ajettiin ilman API-avainta: `scripts/flow-backfill-sql.mjs` laskee flow-arvot wranglerin `--json`-viennistä samalla `classifyFlows`-koodilla ja tuottaa UPDATE-tiedoston (`wrangler d1 execute --remote --file=…`), 1 732 riviä 2025–2026. D1 täsmää testin lukuihin. Vaihtoehto: `POST /flows/recompute {year}`.
+- **Jatkoon (IT5-A86):** Nordnet-talletusten täsmäytys (tracker `cash_nordnet-*` deposit vs. Σ flow Nordnetiin) eheystarkistukseksi; Mandatumin kohde-IBAN (nyt tunnistus `cat='Sijoittaminen'` + oma nimi); Lomaraha 27.3. on yhä `Säästöt/savings` (flow = `internal`, NWS-jakaumaan vaikuttaa vielä).
+
 ## v1.35.0 — Taskujen todellinen kulutus + yhteinen laskenta ✅ TEHTY 11.12.2026
 
 - `app/kulutus.js`: yksi laskentamoduuli sovellukselle, sähköpostiraportille ja Claude-skillille (`scripts/kulutus.mjs`). Taskuille kategorialistat; muualta maksetut saman kategorian ostot = "ohi" ja lasketaan taskun todelliseen kulutukseen. Ylijäämä Riennoihin = saldo − ohi. Raporttiin kategoriat kaikilta tileiltä (josta Revolut) ja tasku. Uusi kategoria Liikunta.

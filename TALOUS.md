@@ -14,7 +14,7 @@ Tila päivitetty: 24.11.2026.
 | Mitä | Mistä |
 |---|---|
 | Tilitapahtumat, saldot, kategoriat, säännöt, budjetit | Cloudflare D1 `oma-talous-db` (`5f4a86cb-8d6d-42db-a541-07f25e6873cd`) |
-| Sijoitukset, FIRE-tavoite ja -polku, nettovarallisuus | op-fund-tracker / oma·salkku: MCP `op-fund-tracker` (`get_net_worth`, `get_transactions`, `get_instruments` …). `get_portfolio` on liian iso agenttikäyttöön. D1 `a0cabc70-eaf7-4d5a-b56f-b507156d6f1d`, tavoitteet `user_goals` |
+| Sijoitukset, FIRE-tavoite ja -polku, nettovarallisuus | op-fund-tracker / oma·salkku: MCP `op-fund-tracker` (`get_net_worth`, `get_transactions`, `get_instruments` …). `get_portfolio` on liian iso agenttikäyttöön. D1 `a0cabc70-eaf7-4d5a-b56f-b507156d6f1d`. **Tavoitteet: KV `portfolio_goal` (`GET /api/goal`) — FIRE 750 000 € (`fire_number_eur`), uusi raha 13 000 €/v (`annual_new_money_target`).** D1-taulu `user_goals` on vanhentunut (780 000 €, 2052; mikään koodi ei lue sitä) — älä käytä sitä. |
 | Vuokra-asunnot | Vuokratili D1:ssä (`account='Vuokra'`), kohteet Tuottokartassa |
 
 Tilien saldot:
