@@ -12,6 +12,12 @@ MAIL_FROM = "tiliote@fuseapt.com"
 binding = "API"
 service = "oma-talous-api"
 
+# v1.37.0: Revolutin sijoitustilin CSV -> oma·salkku POST /api/import/revolut.
+# Bearer = op-fund-trackerin API_KEY, secretinä: wrangler secret put SALKKU_API_KEY
+[[services]]
+binding = "SALKKU"
+service = "op-fund-tracker"
+
 # settings.import_ibans + palkkajaksoraportti (vain luku)
 [[d1_databases]]
 binding = "DB"

@@ -5,6 +5,7 @@ Email Worker: tiliotteet sähköpostilla → `oma-talous-db` (D1). Ei Macia, ei 
 ## Käyttö
 iPhone: OP-sovellus → tiliote PDF → Jaa → Mail → `tiliote@fuseapt.com`.
 Revolut: tiliote CSV (koko vuoden "consolidated statement" käy) → sama osoite.
+Revolut-sijoitustili: Invest → ote CSV-muodossa **tilin avauksesta alkaen** → sama osoite → oma·salkku.
 Vastauksena tulee kuittaus: lisätyt rivit / tuplat / saldotäsmäytys.
 
 ## Toiminta
@@ -19,6 +20,12 @@ Vastauksena tulee kuittaus: lisätyt rivit / tuplat / saldotäsmäytys.
      lähetetään API:lle `through`-kenttänä → `accounts.last_import_through` = otteen
      loppupäivä, ei viimeisin tapahtumapäivä (v1.28.1; hiljaiset säästötilit).
    - **Revolut / Finnair CSV**: välitetään sellaisenaan.
+   - **Revolutin sijoitustilin CSV** (v1.37.0; 1. rivi `Date,Ticker,Type,Quantity…`, tarkistetaan
+     ENNEN pankki-Revolutia) → oma·salkun `POST /api/import/revolut` (service binding `SALKKU`,
+     Bearer secret `SALKKU_API_KEY` = op-fund-trackerin `API_KEY`). Kirjaus suoraan: kaupat,
+     kassarivit, ja koko historian otteesta käteissaldo. Dedup aikaleimalla, joten koko
+     historian ote lähetetään aina. Kuittauksessa kirjatut kaupat, saldo ja osuustäsmäytys.
+     Ei käynnistä palkkajaksoraporttia.
 4. Tuonti `oma-talous-api`:n `POST /import/csv` kautta (service binding `API`, Bearer
    `APP_SECRET`) → sama tuplien karsinta (id, pvm+summa, manuaaliset rivit), OSTOPVM ja
    rules-luokittelu kuin sovelluksen CSV-tuonnissa. API:a ei muutettu.

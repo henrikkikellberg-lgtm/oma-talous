@@ -1,6 +1,9 @@
 // oma-talous-mail: tiliote@fuseapt.com -> oma-talous-api /import/csv
 //  - OP:n PDF-tiliote: luetaan, täsmäytetään saldoon, muunnetaan OP-CSV:ksi
 //  - Revolutin / Finnairin CSV: välitetään sellaisenaan
+//  - Revolutin SIJOITUSTILIN CSV (otsikko Date,Ticker,Type,Quantity…) -> oma·salkku
+//    POST /api/import/revolut (v1.37.0, service binding SALKKU). Kirjaa kaupat, kassarivit
+//    ja koko historian otteesta käteissaldon suoraan; ote lähetetään aina tilin avauksesta.
 // Tuplien karsinta ja luokittelu tehdään API:ssa, kuten sovelluksen CSV-tuonnissa.
 import PostalMime from "postal-mime";
 import { EmailMessage } from "cloudflare:email";
@@ -38,6 +41,42 @@ async function importCsv(env, csv, filename, account, through = null) {
   return body; // { added, total, skippedDuplicates }
 }
 
+// Revolutin sijoitustilin vienti. Tarkistetaan ENNEN pankkitilin Revolut-tunnistusta:
+// sijoitusotteessa ei ole sanaa "Revolut", mutta tunnistus ei saa nojata siihen.
+const SALKKU_HEADER = "Date,Ticker,Type,Quantity";
+const isSalkkuCsv = (csv) => csv.split("\n")[0].trim().startsWith(SALKKU_HEADER);
+
+async function importSalkku(env, csv, name) {
+  if (!env.SALKKU || !env.SALKKU_API_KEY) return `✗ ${name}: oma·salkun yhteys puuttuu (SALKKU-binding / SALKKU_API_KEY)`;
+  const res = await env.SALKKU.fetch("https://op-fund-tracker/api/import/revolut", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${env.SALKKU_API_KEY}` },
+    body: JSON.stringify({ csv, filename: name }),
+  });
+  const r = await res.json().catch(() => ({}));
+  if (!res.ok) return `✗ ${name} → oma·salkku: ${r.error || "HTTP " + res.status}`;
+  const out = [];
+  const errs = r.trades.errors.length + r.cash.errors.length + r.unmatched.length + r.bad.length;
+  out.push(`${errs ? "⚠" : "✓"} ${name} → oma·salkku (${r.broker}): ${r.trades.added.length} kauppaa kirjattu, ${r.trades.skipped} jo kannassa; kassarivejä ${r.cash.added} uutta, ${r.cash.skipped} jo kannassa`);
+  for (const t of r.trades.added) {
+    const lbl = t.type === "buy" ? "osto" : t.type === "sell" ? "myynti" : "osinko";
+    out.push(`   + ${t.date} ${t.ticker} ${lbl}${t.type === "dividend" ? "" : " " + t.units + " kpl"} ${fmt(t.native)} ${t.ccy} = ${fmt(t.eur)} €`);
+  }
+  for (const u of r.unmatched) out.push(`   ✗ ${u.date} ${u.ticker} (${u.typ}): instrumenttia ei löydy – lisää se oma·salkkuun ja lähetä ote uudelleen`);
+  for (const b of r.bad) out.push(`   ✗ ${b.date || "?"} ${b.ticker || ""} (${b.typ}): ${b.why}`);
+  for (const e of [...r.trades.errors, ...r.cash.errors]) out.push(`   ✗ ${e}`);
+  const types = Object.keys(r.unknownTypes || {});
+  if (types.length) out.push(`   ⚠ tuntemattomat tyypit ohitettu: ${types.join(", ")}`);
+  const ccy = (bal) => Object.entries(bal || {}).map(([c, v]) => `${fmt(v)} ${c}`).join(" / ");
+  if (r.balance && r.balance.set) out.push(`   Käteinen ${ccy(r.balance.balances)} (≈ ${fmt(r.balance.eur)} €), asetettu ${+r.balance.date.slice(8)}.${+r.balance.date.slice(5, 7)}. päivän loppuun`);
+  else if (r.balance) out.push(`   ⚠ Käteissaldoa ei asetettu: ${r.balance.reason}`);
+  for (const u of r.units || []) {
+    if (u.split) out.push(`   ⚠ ${u.ticker}: split otteella – tarkista määrä käsin`);
+    else out.push(`   ${u.ok ? "✓" : "✗"} ${u.ticker}: otteella ${u.file} kpl, oma·salkussa ${u.tracker == null ? "–" : u.tracker} kpl`);
+  }
+  return out.join("\n");
+}
+
 async function handleAttachment(env, att, ibans) {
   const name = att.filename || "liite";
   const isPdf = att.mimeType === "application/pdf" || /\.pdf$/i.test(name);
@@ -60,6 +99,7 @@ async function handleAttachment(env, att, ibans) {
 
   if (isCsv) {
     const csv = new TextDecoder("utf-8").decode(att.content).replace(/^﻿/, "");
+    if (isSalkkuCsv(csv)) return importSalkku(env, csv, name);
     const isRevolut = csv.includes("Revolut") || csv.includes("Tapahtumaote") || csv.split("\n")[0].includes("Aloituspäivä");
     const isFinnair = csv.split("\n")[0].includes("Maksupäivä");
     if (!isRevolut && !isFinnair) return `✗ ${name}: tuntematon CSV (vain Revolut/Finnair; OP:lta lähetä PDF)`;
@@ -114,7 +154,8 @@ export default {
     // tilien otteet ovat enintään FRESH_DAYS pv vanhoja. Aihe "raportti" ilman liitteitä
     // pyytää raportin aina (tuoreusvaroituksin).
     const asked = /raportti|report/i.test(email.subject || "");
-    const imported = lines.some((l) => l.startsWith("✓"));
+    // oma·salkun tuonti ei käynnistä palkkajaksoraporttia (se koskee pankkitilejä).
+    const imported = lines.some((l) => l.startsWith("✓") && !l.includes("→ oma·salkku"));
     if (!lines.length && !asked) lines.push("Viestissä ei ollut liitteitä. (Aihe \"raportti\" = palkkajaksoraportti.)");
     if (imported || asked) {
       try {

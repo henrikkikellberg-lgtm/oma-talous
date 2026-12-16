@@ -2,6 +2,11 @@
 
 ---
 
+## v1.37.0 — Revolutin sijoitustilin ote sähköpostilla oma·salkkuun ✅ TEHTY 16.12.2026
+
+- `mail/src/index.js`: CSV, jonka 1. rivi on `Date,Ticker,Type,Quantity…`, ohjataan oma·salkun `POST /api/import/revolut` -reitille (service binding `SALKKU`, secret `SALKKU_API_KEY`). Tunnistus ennen pankkitilin Revolut-tarkistusta. Kuittaukseen kirjatut kaupat, kassarivit, käteissaldo ja osuustäsmäytys. Salkkutuonti ei käynnistä palkkajaksoraporttia.
+- Pari: oma·salkku v4.147.0 (`lib/revolut.js`).
+
 ## v1.36.0 — Rahan reitti `transactions.flow` (oma·salkku IT5-A86) ✅ TEHTY 15.12.2026
 
 - `api/src/flow.js`: tilin rooli (`accounts.flow_role` salary/savings/reserve/rental) + `accounts.iban`, siirtoparit (`transfer_pair_id`) ja `flow` säännöistä. Lasketaan tuonnissa ja rivin lisäyksessä/muokkauksessa/poistossa muutettujen päivien kalenterivuodelle; `PUT /transactions/:id {flow}` lukitsee käsin (`flow_manual`), `{flow:null}` palauttaa sääntöihin.
